@@ -1,0 +1,186 @@
+-- Extension PostGIS
+CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Types ENUM
+CREATE TYPE role_enum           AS ENUM ('citoyen', 'secouriste', 'admin', 'organisation');
+CREATE TYPE type_incident_enum  AS ENUM ('medical', 'securite', 'incendie', 'accident', 'autre');
+CREATE TYPE statut_alerte_enum  AS ENUM ('en_attente', 'en_cours', 'en_route', 'sur_place', 'cloture', 'annulee');
+CREATE TYPE statut_sec_enum     AS ENUM ('en_service', 'hors_service', 'en_intervention');
+CREATE TYPE statut_invite_enum  AS ENUM ('invite', 'accepte', 'refuse', 'revoque');
+CREATE TYPE type_notif_enum     AS ENUM ('alerte_nouvelle', 'prise_en_charge', 'cloture', 'invitation', 'position', 'verification');
+-- Secouristes privés : typologie, circuit de certification et pièces justificatives
+CREATE TYPE type_secouriste_enum     AS ENUM ('etatique', 'prive');
+CREATE TYPE statut_verif_enum        AS ENUM ('en_attente', 'verifie', 'rejete');
+CREATE TYPE type_document_enum       AS ENUM ('piece_identite', 'certificat_secourisme', 'licence', 'agrement', 'autre');
+
+-- Table utilisateurs
+CREATE TABLE utilisateurs (
+  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  nom               VARCHAR(100) NOT NULL,
+  prenom            VARCHAR(100) NOT NULL,
+  telephone         VARCHAR(20)  NOT NULL UNIQUE,
+  email             VARCHAR(255) NOT NULL UNIQUE,
+  mot_de_passe_hash VARCHAR(255) NOT NULL,
+  role              role_enum    NOT NULL DEFAULT 'citoyen',
+  actif             BOOLEAN      NOT NULL DEFAULT TRUE,
+  -- true si la suspension vient de l'admin (l'organisation ne peut alors pas réactiver)
+  suspendu_par_admin BOOLEAN     NOT NULL DEFAULT FALSE,
+  created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- Table citoyens
+CREATE TABLE citoyens (
+  id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  utilisateur_id   UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  adresse          TEXT,
+  date_inscription TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(utilisateur_id)
+);
+
+-- Table secouristes
+CREATE TABLE secouristes (
+  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  utilisateur_id       UUID        NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  statut               statut_sec_enum NOT NULL DEFAULT 'hors_service',
+  position             GEOMETRY(Point, 4326),
+  derniere_maj_pos     TIMESTAMPTZ,
+  organisation         VARCHAR(200),
+  -- Typologie + certification (secouristes privés / particuliers)
+  type_secouriste      type_secouriste_enum NOT NULL DEFAULT 'prive',
+  statut_verification  statut_verif_enum    NOT NULL DEFAULT 'en_attente',
+  verifie_par          UUID REFERENCES utilisateurs(id) ON DELETE SET NULL,
+  verifie_at           TIMESTAMPTZ,
+  motif_rejet          TEXT,
+  UNIQUE(utilisateur_id)
+);
+
+-- Pièces justificatives soumises par un secouriste pour sa certification
+CREATE TABLE documents_secouriste (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  secouriste_id   UUID NOT NULL REFERENCES secouristes(id) ON DELETE CASCADE,
+  type_document   type_document_enum NOT NULL,
+  nom_fichier     VARCHAR(255) NOT NULL,   -- nom stocké sur disque (unique)
+  nom_original    VARCHAR(255),            -- nom d'origine fourni par l'utilisateur
+  mime_type       VARCHAR(100),
+  taille_octets   INTEGER,
+  chemin          TEXT NOT NULL,           -- chemin dans le volume de stockage
+  uploaded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_documents_secouriste ON documents_secouriste (secouriste_id);
+
+-- Table organisations (maisons mères : hôpitaux, casernes…). Le compte de connexion
+-- vit dans utilisateurs (role='organisation') ; ce profil porte les attributs métier.
+CREATE TABLE organisations (
+  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  utilisateur_id       UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  nom                  VARCHAR(200) NOT NULL,        -- raison sociale
+  type                 type_secouriste_enum NOT NULL DEFAULT 'prive', -- etatique | prive
+  domaines             type_incident_enum[] NOT NULL DEFAULT '{}',    -- domaines couverts
+  adresse              TEXT,
+  position             GEOMETRY(Point, 4326),
+  statut_verification  statut_verif_enum NOT NULL DEFAULT 'en_attente',
+  verifie_par          UUID REFERENCES utilisateurs(id) ON DELETE SET NULL,
+  verifie_at           TIMESTAMPTZ,
+  motif_rejet          TEXT,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(utilisateur_id)
+);
+CREATE INDEX idx_organisations_statut ON organisations (statut_verification);
+
+-- Pièces justificatives de l'organisation (licence, agrément) pour la vérif admin
+CREATE TABLE documents_organisation (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  organisation_id UUID NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+  type_document   type_document_enum NOT NULL,
+  nom_fichier     VARCHAR(255) NOT NULL,
+  nom_original    VARCHAR(255),
+  mime_type       VARCHAR(100),
+  taille_octets   INTEGER,
+  chemin          TEXT NOT NULL,
+  uploaded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_documents_organisation ON documents_organisation (organisation_id);
+
+-- Rattachement des secouristes à leur organisation (maison mère). Obligatoire
+-- (phase 3) : tout secouriste appartient à une organisation qui le crée et en répond.
+ALTER TABLE secouristes
+  ADD COLUMN organisation_id UUID NOT NULL REFERENCES organisations(id) ON DELETE CASCADE;
+CREATE INDEX idx_secouristes_organisation ON secouristes (organisation_id);
+
+-- Table alertes
+CREATE TABLE alertes (
+  id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
+  citoyen_id        UUID         NOT NULL REFERENCES citoyens(id),
+  secouriste_id     UUID         REFERENCES secouristes(id),
+  type_incident     type_incident_enum NOT NULL,
+  statut            statut_alerte_enum NOT NULL DEFAULT 'en_attente',
+  localisation      GEOMETRY(Point, 4326) NOT NULL,
+  latitude          DOUBLE PRECISION NOT NULL,
+  longitude         DOUBLE PRECISION NOT NULL,
+  description       TEXT,
+  created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  prise_en_charge_at TIMESTAMPTZ,
+  cloture_at        TIMESTAMPTZ
+);
+
+-- Table proches
+CREATE TABLE proches (
+  id                     UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  citoyen_id             UUID NOT NULL REFERENCES citoyens(id) ON DELETE CASCADE,
+  proche_utilisateur_id  UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  statut_invitation      statut_invite_enum NOT NULL DEFAULT 'invite',
+  partage_position       BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reponse_at             TIMESTAMPTZ,
+  UNIQUE(citoyen_id, proche_utilisateur_id)
+);
+
+-- Table historique incidents
+CREATE TABLE historique_incidents (
+  id                   UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  alerte_id            UUID NOT NULL REFERENCES alertes(id),
+  localisation         GEOMETRY(Point, 4326) NOT NULL,
+  type_incident        type_incident_enum NOT NULL,
+  duree_intervention   INTERVAL,
+  horodatage_cloture   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  rapport              TEXT
+);
+
+-- Table notifications
+CREATE TABLE notifications (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  destinataire_id UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  alerte_id       UUID REFERENCES alertes(id) ON DELETE CASCADE,
+  type_notif      type_notif_enum NOT NULL,
+  contenu         TEXT NOT NULL,
+  lu              BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Index spatiaux (GIST — essentiels pour Haversine)
+CREATE INDEX idx_alertes_localisation
+  ON alertes USING GIST (localisation);
+CREATE INDEX idx_secouristes_position
+  ON secouristes USING GIST (position);
+CREATE INDEX idx_historique_localisation
+  ON historique_incidents USING GIST (localisation);
+
+-- Index temporels
+CREATE INDEX idx_alertes_created_at
+  ON alertes (created_at DESC);
+CREATE INDEX idx_alertes_statut
+  ON alertes (statut);
+CREATE INDEX idx_notifs_destinataire
+  ON notifications (destinataire_id, lu);
+
+-- Trigger updated_at
+CREATE OR REPLACE FUNCTION update_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_utilisateurs_updated_at
+  BEFORE UPDATE ON utilisateurs
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at();

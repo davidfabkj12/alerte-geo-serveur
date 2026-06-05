@@ -1,0 +1,228 @@
+const request = require('supertest')
+const app     = require('../../src/server')
+const { db }  = require('../../src/config/database')
+
+// Mock MQTT — pas besoin du broker pendant les tests
+jest.mock('../../src/config/mqtt', () => ({
+  connect:    jest.fn(),
+  publish:    jest.fn().mockReturnValue(true),
+  getClient:  jest.fn(),
+  disconnect: jest.fn()
+}))
+
+// Deux citoyens : A invite B
+const citoyenA = {
+  nom: 'Test', prenom: 'CitoyenA',
+  telephone: '+243970333001',
+  email: 'citoyenA.proches.test@alerte.cd',
+  password: 'MotDePasse123', role: 'citoyen'
+}
+const citoyenB = {
+  nom: 'Test', prenom: 'CitoyenB',
+  telephone: '+243970333002',
+  email: 'citoyenB.proches.test@alerte.cd',
+  password: 'MotDePasse456', role: 'citoyen'
+}
+
+let tokenA, tokenB
+
+async function cleanupTestData() {
+  await db.none(`
+    DELETE FROM proches
+    WHERE citoyen_id IN (
+      SELECT c.id FROM citoyens c
+      JOIN utilisateurs u ON u.id = c.utilisateur_id
+      WHERE u.email LIKE '%.proches.test@%'
+    )
+    OR proche_utilisateur_id IN (
+      SELECT id FROM utilisateurs WHERE email LIKE '%.proches.test@%'
+    )
+  `)
+  await db.none(`
+    DELETE FROM notifications
+    WHERE destinataire_id IN (
+      SELECT id FROM utilisateurs WHERE email LIKE '%.proches.test@%'
+    )
+  `)
+  await db.none(`
+    DELETE FROM citoyens
+    WHERE utilisateur_id IN (
+      SELECT id FROM utilisateurs WHERE email LIKE '%.proches.test@%'
+    )
+  `)
+  await db.none(`DELETE FROM utilisateurs WHERE email LIKE '%.proches.test@%'`)
+}
+
+beforeAll(async () => {
+  await cleanupTestData()
+
+  const resA = await request(app).post('/api/auth/register').send(citoyenA)
+  if (!resA.body.data) throw new Error(`Échec création A: ${JSON.stringify(resA.body)}`)
+  tokenA = resA.body.data.token
+
+  const resB = await request(app).post('/api/auth/register').send(citoyenB)
+  if (!resB.body.data) throw new Error(`Échec création B: ${JSON.stringify(resB.body)}`)
+  tokenB = resB.body.data.token
+})
+
+// Repartir d'un réseau vide avant chaque test
+afterEach(async () => {
+  await db.none(`
+    DELETE FROM proches
+    WHERE proche_utilisateur_id IN (
+      SELECT id FROM utilisateurs WHERE email LIKE '%.proches.test@%'
+    )
+  `)
+})
+
+afterAll(async () => {
+  await cleanupTestData()
+})
+
+describe('POST /api/proches', () => {
+  test('citoyen invite un proche par email — 201', async () => {
+    const res = await request(app)
+      .post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ email: citoyenB.email })
+
+    expect(res.statusCode).toBe(201)
+    expect(res.body.success).toBe(true)
+    expect(res.body.data.statut_invitation).toBe('invite')
+    expect(res.body.data.email.toLowerCase()).toBe(citoyenB.email.toLowerCase())
+  })
+
+  test('email inconnu — 404', async () => {
+    const res = await request(app)
+      .post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ email: 'inconnu@alerte.cd' })
+    expect(res.statusCode).toBe(404)
+    expect(res.body.success).toBe(false)
+  })
+
+  test("s'inviter soi-même — 400", async () => {
+    const res = await request(app)
+      .post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ email: citoyenA.email })
+    expect(res.statusCode).toBe(400)
+  })
+
+  test('doublon — 409', async () => {
+    await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    const res = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    expect(res.statusCode).toBe(409)
+  })
+
+  test('email invalide — 400', async () => {
+    const res = await request(app)
+      .post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ email: 'pas-un-email' })
+    expect(res.statusCode).toBe(400)
+  })
+
+  test('sans token — 401', async () => {
+    const res = await request(app).post('/api/proches').send({ email: citoyenB.email })
+    expect(res.statusCode).toBe(401)
+  })
+})
+
+describe('GET /api/proches', () => {
+  test('liste le réseau du citoyen', async () => {
+    await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+
+    const res = await request(app).get('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(200)
+    expect(Array.isArray(res.body.data)).toBe(true)
+    expect(res.body.data.length).toBe(1)
+    expect(res.body.data[0].prenom).toBe('CitoyenB')
+  })
+})
+
+describe('GET /api/proches/invitations', () => {
+  test("l'invité voit l'invitation reçue", async () => {
+    await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+
+    const res = await request(app).get('/api/proches/invitations')
+      .set('Authorization', `Bearer ${tokenB}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.data.length).toBe(1)
+    expect(res.body.data[0].prenom).toBe('CitoyenA') // qui invite
+  })
+})
+
+describe('PATCH /api/proches/:id', () => {
+  test("l'invité accepte — statut accepte", async () => {
+    const invit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    const id = invit.body.data.id
+
+    const res = await request(app).patch(`/api/proches/${id}`)
+      .set('Authorization', `Bearer ${tokenB}`).send({ reponse: 'accepte' })
+    expect(res.statusCode).toBe(200)
+    expect(res.body.data.statut_invitation).toBe('accepte')
+  })
+
+  test('un tiers ne peut pas répondre à une invitation qui ne lui est pas adressée — 404', async () => {
+    const invit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    const id = invit.body.data.id
+
+    // A (l'émetteur) tente d'accepter à la place de B
+    const res = await request(app).patch(`/api/proches/${id}`)
+      .set('Authorization', `Bearer ${tokenA}`).send({ reponse: 'accepte' })
+    expect(res.statusCode).toBe(404)
+  })
+
+  test('réponse invalide — 400', async () => {
+    const invit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    const res = await request(app).patch(`/api/proches/${invit.body.data.id}`)
+      .set('Authorization', `Bearer ${tokenB}`).send({ reponse: 'peut-etre' })
+    expect(res.statusCode).toBe(400)
+  })
+})
+
+describe('DELETE /api/proches/:id', () => {
+  test('le citoyen retire un proche — 200', async () => {
+    const invit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    const id = invit.body.data.id
+
+    const res = await request(app).delete(`/api/proches/${id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(200)
+
+    const liste = await request(app).get('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(liste.body.data.length).toBe(0)
+  })
+
+  test('retirer un proche inexistant — 404', async () => {
+    const res = await request(app)
+      .delete('/api/proches/00000000-0000-0000-0000-000000000000')
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(404)
+  })
+})
+
+describe('réactivation après refus', () => {
+  test('réinviter un proche qui avait refusé — repasse à invite', async () => {
+    const invit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    await request(app).patch(`/api/proches/${invit.body.data.id}`)
+      .set('Authorization', `Bearer ${tokenB}`).send({ reponse: 'refuse' })
+
+    const reinvit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    expect(reinvit.statusCode).toBe(201)
+    expect(reinvit.body.data.statut_invitation).toBe('invite')
+  })
+})

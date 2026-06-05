@@ -1,0 +1,1494 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alerte Géo · Administration</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #F8F9FA; color: #2C3E50; }
+
+        /* ── LOGIN (écran scindé clair) ────────────────── */
+        #login-screen {
+            min-height: 100vh;
+            display: flex;
+            background: #F4F6F9;
+        }
+        /* Panneau de marque (gauche) */
+        .login-brand {
+            flex: 1; position: relative; overflow: hidden;
+            background: linear-gradient(150deg, #C0392B 0%, #922B21 52%, #2C3E50 100%);
+            color: white; padding: 56px 52px;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .login-brand::after {
+            content: ''; position: absolute; width: 440px; height: 440px; border-radius: 50%;
+            background: rgba(255,255,255,.06); top: -130px; right: -140px;
+        }
+        .login-brand::before {
+            content: ''; position: absolute; width: 280px; height: 280px; border-radius: 50%;
+            background: rgba(255,255,255,.05); bottom: -90px; left: -70px;
+        }
+        .brand-top { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
+        .brand-badge {
+            width: 44px; height: 44px; border-radius: 13px; background: rgba(255,255,255,.16);
+            display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px;
+        }
+        .brand-name { font-size: 17px; font-weight: 700; letter-spacing: .02em; }
+        .brand-hero { position: relative; z-index: 1; }
+        .brand-hero h2 { font-size: 33px; font-weight: 800; line-height: 1.2; max-width: 430px; }
+        .brand-hero .lead { font-size: 15px; color: rgba(255,255,255,.82); margin-top: 16px; max-width: 390px; line-height: 1.6; }
+        .brand-points { margin-top: 30px; display: flex; flex-direction: column; gap: 13px; }
+        .brand-point { display: flex; align-items: center; gap: 12px; font-size: 14px; color: rgba(255,255,255,.92); }
+        .brand-point .dot {
+            width: 23px; height: 23px; border-radius: 50%; background: rgba(255,255,255,.18);
+            display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0;
+        }
+        .brand-foot { font-size: 12px; color: rgba(255,255,255,.55); position: relative; z-index: 1; }
+
+        /* Panneau formulaire (droite) */
+        .login-form-side { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px; }
+        .login-card {
+            background: white; border-radius: 18px; padding: 44px 40px;
+            width: 100%; max-width: 400px; border: 1px solid #EDF1F5;
+            box-shadow: 0 10px 40px rgba(44,62,80,.07);
+        }
+        .login-card h1 { font-size: 23px; font-weight: 700; color: #1F2D3D; }
+        .login-card .subtitle { font-size: 14px; color: #7F8C8D; margin: 6px 0 28px; }
+        .form-group { margin-bottom: 18px; }
+        .form-group label { display: block; font-size: 13px; font-weight: 500; color: #2C3E50; margin-bottom: 7px; }
+        .form-group input {
+            width: 100%; padding: 13px 15px; border: 1.5px solid #DDE1E7;
+            border-radius: 10px; font-size: 14px; outline: none; transition: border-color .2s, box-shadow .2s;
+        }
+        .form-group input:focus { border-color: #C0392B; box-shadow: 0 0 0 3px rgba(192,57,43,.1); }
+        .btn-primary {
+            width: 100%; padding: 14px; background: #C0392B; color: white;
+            border: none; border-radius: 10px; font-size: 15px; font-weight: 600;
+            cursor: pointer; margin-top: 8px; transition: background .2s;
+        }
+        .btn-primary:hover    { background: #922B21; }
+        .btn-primary:disabled { opacity: .6; cursor: default; }
+        #login-error { color: #C0392B; font-size: 13px; text-align: center; margin-top: 12px; min-height: 18px; }
+
+        @media (max-width: 860px) { .login-brand { display: none; } }
+
+        /* ── APP LAYOUT ────────────────────────────────── */
+        .hidden { display: none !important; }
+        #app { display: flex; height: 100vh; overflow: hidden; }
+
+        /* ── SIDEBAR ───────────────────────────────────── */
+        .sidebar {
+            width: 240px; background: #2C3E50;
+            display: flex; flex-direction: column; flex-shrink: 0;
+        }
+        .sidebar-logo {
+            padding: 22px 20px 18px;
+            border-bottom: 1px solid rgba(255,255,255,.1);
+        }
+        .logo-row { display: flex; align-items: center; }
+        .logo-badge {
+            width: 36px; height: 36px; background: #C0392B; border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; font-weight: 800; color: white; margin-right: 10px; flex-shrink: 0;
+        }
+        .logo-title { font-size: 16px; font-weight: 700; color: white; }
+        .logo-sub   { font-size: 11px; color: rgba(255,255,255,.4); margin-top: 1px; }
+        .nav { padding: 14px 0; flex: 1; }
+        .nav-item {
+            display: flex; align-items: center; padding: 11px 20px;
+            color: rgba(255,255,255,.55); cursor: pointer; font-size: 14px;
+            font-weight: 500; transition: all .2s; border-left: 3px solid transparent;
+            user-select: none;
+        }
+        .nav-item:hover { color: white; background: rgba(255,255,255,.06); }
+        .nav-item.active { color: white; background: rgba(192,57,43,.25); border-left-color: #C0392B; }
+        .nav-icon { width: 17px; height: 17px; margin-right: 11px; flex-shrink: 0; }
+        .sidebar-footer {
+            padding: 16px 20px;
+            border-top: 1px solid rgba(255,255,255,.1);
+        }
+        .user-chip { display: flex; align-items: center; margin-bottom: 12px; }
+        .user-avatar {
+            width: 34px; height: 34px; background: #C0392B; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 13px; font-weight: 700; color: white; margin-right: 10px; flex-shrink: 0;
+        }
+        .user-name-label { font-size: 10px; color: rgba(255,255,255,.4); display: block; }
+        .user-name-value { font-size: 13px; color: rgba(255,255,255,.85); font-weight: 500; }
+        .btn-logout {
+            width: 100%; padding: 8px; background: rgba(255,255,255,.06);
+            color: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.1);
+            border-radius: 6px; font-size: 13px; cursor: pointer; transition: all .2s;
+        }
+        .btn-logout:hover { background: rgba(192,57,43,.2); color: #E74C3C; border-color: rgba(192,57,43,.4); }
+
+        /* ── MAIN ──────────────────────────────────────── */
+        .main {
+            flex: 1; overflow: hidden;
+            display: flex; flex-direction: column;
+        }
+
+        /* ── VIEWS ─────────────────────────────────────── */
+        .view { display: none; }
+        .view.active { display: block; overflow-y: auto; flex: 1; padding: 26px 28px; }
+        #view-carte { padding: 0; }
+        #view-carte.active { display: flex; flex-direction: column; }
+
+        /* ── PAGE HEADER ───────────────────────────────── */
+        .page-header {
+            display: flex; align-items: flex-start; justify-content: space-between;
+            margin-bottom: 22px;
+        }
+        .page-header h2 { font-size: 20px; font-weight: 700; }
+        .page-header .sub { font-size: 13px; color: #7F8C8D; margin-top: 3px; }
+        .btn-refresh {
+            display: flex; align-items: center; gap: 6px;
+            padding: 8px 14px; background: white; border: 1.5px solid #DDE1E7;
+            border-radius: 8px; font-size: 13px; color: #2C3E50; cursor: pointer;
+            transition: all .2s; white-space: nowrap;
+        }
+        .btn-refresh:hover { border-color: #C0392B; color: #C0392B; }
+
+        /* ── KPI GRID ──────────────────────────────────── */
+        .kpi-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 22px; }
+        .kpi-card {
+            background: white; border-radius: 12px; padding: 20px;
+            border: 1px solid #DDE1E7; position: relative; overflow: hidden;
+        }
+        .kpi-card::after {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+        }
+        .kpi-card.c-total::after  { background: #2C3E50; }
+        .kpi-card.c-wait::after   { background: #F39C12; }
+        .kpi-card.c-active::after { background: #2980B9; }
+        .kpi-card.c-today::after  { background: #27AE60; }
+        .kpi-label { font-size: 11px; font-weight: 600; color: #7F8C8D; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 10px; }
+        .kpi-value { font-size: 38px; font-weight: 700; color: #2C3E50; line-height: 1; }
+        .kpi-card.c-wait   .kpi-value { color: #F39C12; }
+        .kpi-card.c-active .kpi-value { color: #2980B9; }
+        .kpi-card.c-today  .kpi-value { color: #27AE60; }
+        .kpi-hint { font-size: 12px; color: #7F8C8D; margin-top: 6px; }
+
+        /* ── CHARTS ────────────────────────────────────── */
+        .charts-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+        .chart-card { background: white; border-radius: 12px; padding: 20px; border: 1px solid #DDE1E7; }
+        .chart-title { font-size: 14px; font-weight: 600; margin-bottom: 16px; }
+        .chart-wrap  { position: relative; height: 210px; }
+
+        /* ── FILTER BAR ────────────────────────────────── */
+        .filter-bar {
+            background: white; border: 1px solid #DDE1E7; border-radius: 12px;
+            padding: 12px 18px; margin-bottom: 14px;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+        }
+        .filter-bar label { font-size: 13px; color: #7F8C8D; font-weight: 500; }
+        .filter-bar select, .filter-bar input[type=date] {
+            padding: 7px 10px; border: 1.5px solid #DDE1E7; border-radius: 7px;
+            font-size: 13px; color: #2C3E50; background: white; cursor: pointer; outline: none;
+        }
+        .filter-bar select:focus, .filter-bar input:focus { border-color: #C0392B; }
+        .btn-filter {
+            margin-left: auto; padding: 8px 18px; background: #C0392B; color: white;
+            border: none; border-radius: 7px; font-size: 13px; font-weight: 600; cursor: pointer;
+            transition: background .2s;
+        }
+        .btn-filter:hover { background: #922B21; }
+
+        /* ── TABLE ─────────────────────────────────────── */
+        .table-card { background: white; border-radius: 12px; border: 1px solid #DDE1E7; overflow: hidden; }
+        .table-info { padding: 10px 18px; font-size: 12px; color: #7F8C8D; border-bottom: 1px solid #F0F3F7; }
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            padding: 11px 16px; text-align: left; font-size: 11px; font-weight: 600;
+            color: #7F8C8D; text-transform: uppercase; letter-spacing: .08em;
+            background: #F8F9FA; border-bottom: 1px solid #DDE1E7;
+        }
+        td {
+            padding: 12px 16px; font-size: 13px; color: #2C3E50;
+            border-bottom: 1px solid #F0F3F7; vertical-align: middle;
+        }
+        tr:last-child td { border-bottom: none; }
+        tr:hover td { background: #FAFBFC; }
+
+        /* ── BADGES ────────────────────────────────────── */
+        .badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 500;
+        }
+        .badge.medical  { background: #FDEDEC; color: #C0392B; }
+        .badge.securite { background: #EBF5FB; color: #2980B9; }
+        .badge.incendie { background: #FEF9E7; color: #E67E22; }
+        .badge.accident { background: #F4ECF7; color: #8E44AD; }
+        .badge.autre    { background: #F2F3F4; color: #7F8C8D; }
+        .chip {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;
+        }
+        .chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+        .chip.en_attente  { background: #FEF9E7; color: #F39C12; }
+        .chip.en_attente::before  { background: #F39C12; }
+        .chip.en_cours    { background: #FDEDEC; color: #E74C3C; }
+        .chip.en_cours::before    { background: #E74C3C; }
+        .chip.en_route    { background: #EBF5FB; color: #2980B9; }
+        .chip.en_route::before    { background: #2980B9; }
+        .chip.sur_place   { background: #EAFAF1; color: #27AE60; }
+        .chip.sur_place::before   { background: #27AE60; }
+        .chip.cloture     { background: #F2F3F4; color: #7F8C8D; }
+        .chip.cloture::before     { background: #7F8C8D; }
+        .chip.annulee     { background: #F2F3F4; color: #95A5A6; }
+        .chip.annulee::before     { background: #95A5A6; }
+
+        /* ── TABLEAU SECOURISTES (style « leads ») ─────── */
+        .cell-id { display: flex; align-items: center; gap: 11px; }
+        .avatar-sm {
+            width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 13px; font-weight: 700; color: white;
+        }
+        .cell-main { font-weight: 600; color: #2C3E50; font-size: 13px; }
+        .cell-sub  { font-size: 12px; color: #7F8C8D; margin-top: 1px; }
+        .type-tag {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 10px; border-radius: 6px; font-size: 11px; font-weight: 600;
+            text-transform: uppercase; letter-spacing: .04em;
+        }
+        .type-tag.etatique { background: #EBF5FB; color: #2980B9; }
+        .type-tag.prive    { background: #F4ECF7; color: #8E44AD; }
+        .doc-count { font-size: 13px; font-weight: 600; }
+        .doc-count.zero { color: #C0392B; }
+        .doc-count.has  { color: #27AE60; }
+
+        .row-actions { display: flex; gap: 8px; justify-content: flex-end; }
+        .btn-sm {
+            padding: 6px 13px; border-radius: 7px; font-size: 12px; font-weight: 600;
+            cursor: pointer; border: 1.5px solid transparent; transition: all .15s; white-space: nowrap;
+        }
+        .btn-ghost  { background: white; border-color: #DDE1E7; color: #2C3E50; }
+        .btn-ghost:hover { border-color: #2C3E50; }
+        .btn-ok     { background: #27AE60; color: white; }
+        .btn-ok:hover    { background: #1E8449; }
+        .btn-danger { background: white; border-color: #E6B0AA; color: #C0392B; }
+        .btn-danger:hover { background: #C0392B; color: white; border-color: #C0392B; }
+
+        .nav-count {
+            margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px;
+            background: #C0392B; color: white; border-radius: 10px;
+            font-size: 11px; font-weight: 700; display: none;
+            align-items: center; justify-content: center;
+        }
+        .nav-count.show { display: inline-flex; }
+
+        /* ── MODAL ─────────────────────────────────────── */
+        .modal-overlay {
+            display: none; position: fixed; inset: 0; z-index: 9000;
+            background: rgba(44,62,80,.55); align-items: center; justify-content: center;
+            padding: 24px;
+        }
+        .modal-overlay.on { display: flex; }
+        .modal {
+            background: white; border-radius: 14px; width: 100%; max-width: 560px;
+            max-height: 90vh; display: flex; flex-direction: column; overflow: hidden;
+            box-shadow: 0 24px 70px rgba(0,0,0,.35);
+        }
+        .modal-header {
+            padding: 20px 24px; border-bottom: 1px solid #EDF1F5;
+            display: flex; align-items: center; gap: 13px;
+        }
+        .modal-header .cell-main { font-size: 16px; }
+        .modal-close {
+            margin-left: auto; width: 30px; height: 30px; border: none; background: #F2F3F4;
+            border-radius: 7px; cursor: pointer; font-size: 17px; color: #7F8C8D; line-height: 1;
+        }
+        .modal-close:hover { background: #E5E8EA; color: #2C3E50; }
+        .modal-body { padding: 20px 24px; overflow-y: auto; }
+        .modal-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin-bottom: 20px; }
+        .meta-item .meta-label { font-size: 11px; color: #7F8C8D; text-transform: uppercase; letter-spacing: .06em; }
+        .meta-item .meta-value { font-size: 13px; color: #2C3E50; font-weight: 500; margin-top: 2px; }
+        .docs-title { font-size: 12px; font-weight: 700; color: #7F8C8D; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px; }
+        .doc-item {
+            display: flex; align-items: center; gap: 12px; padding: 11px 14px;
+            border: 1px solid #EDF1F5; border-radius: 9px; margin-bottom: 8px;
+        }
+        .doc-icon { width: 34px; height: 34px; border-radius: 8px; background: #FDEDEC; color: #C0392B;
+            display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 15px; }
+        .doc-info { flex: 1; min-width: 0; }
+        .doc-name { font-size: 13px; font-weight: 600; color: #2C3E50; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .doc-sub  { font-size: 11px; color: #7F8C8D; margin-top: 1px; }
+        .doc-view {
+            padding: 6px 12px; border: 1.5px solid #DDE1E7; border-radius: 7px;
+            font-size: 12px; font-weight: 600; color: #2980B9; background: white; cursor: pointer; white-space: nowrap;
+        }
+        .doc-view:hover { border-color: #2980B9; background: #EBF5FB; }
+        .modal-footer {
+            padding: 16px 24px; border-top: 1px solid #EDF1F5;
+            display: flex; gap: 10px; justify-content: flex-end;
+        }
+        .modal-footer .btn-sm { padding: 10px 20px; font-size: 13px; }
+
+        /* ── BADGES GESTION (rôles, statuts, vérification) ─ */
+        .chip.verifie  { background: #EAFAF1; color: #27AE60; }
+        .chip.verifie::before  { background: #27AE60; }
+        .chip.rejete   { background: #FDEDEC; color: #C0392B; }
+        .chip.rejete::before   { background: #C0392B; }
+        .chip.actif    { background: #EAFAF1; color: #27AE60; }
+        .chip.actif::before    { background: #27AE60; }
+        .chip.suspendu { background: #FDEDEC; color: #C0392B; }
+        .chip.suspendu::before { background: #C0392B; }
+
+        .role-tag {
+            display: inline-flex; padding: 3px 10px; border-radius: 6px;
+            font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+        }
+        .role-tag.admin      { background: #FDEDEC; color: #C0392B; }
+        .role-tag.secouriste { background: #E8F6F0; color: #16A085; }
+        .role-tag.citoyen    { background: #EBF5FB; color: #2980B9; }
+
+        .stag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #7F8C8D; }
+        .stag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #BDC3C7; }
+        .stag.en_service::before      { background: #27AE60; }
+        .stag.en_intervention::before { background: #2980B9; }
+        .stag.hors_service::before    { background: #BDC3C7; }
+
+        tr.clickable { cursor: pointer; }
+        .motif-box { background: #FDEDEC; border: 1px solid #F5C6C0; border-radius: 9px; padding: 11px 14px; font-size: 13px; color: #922B21; margin-bottom: 18px; }
+        .detail-desc { background: #F8F9FA; border: 1px solid #EDF1F5; border-radius: 9px; padding: 12px 14px; font-size: 13px; color: #2C3E50; line-height: 1.5; }
+
+        /* ── MAP ────────────────────────────────────────── */
+        .map-toolbar {
+            padding: 11px 16px; background: white; border-bottom: 1px solid #DDE1E7;
+            display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex-shrink: 0;
+        }
+        .map-toggle {
+            padding: 6px 14px; border: 1.5px solid #DDE1E7; border-radius: 20px;
+            font-size: 13px; cursor: pointer; background: white; color: #2C3E50;
+            transition: all .2s; font-weight: 500;
+        }
+        .map-toggle.on { background: #C0392B; border-color: #C0392B; color: white; }
+        .map-toggle.on-blue { background: #2980B9; border-color: #2980B9; color: white; }
+        .map-toggle.on-green { background: #27AE60; border-color: #27AE60; color: white; }
+        .map-sep { flex: 1; }
+        .map-toolbar select {
+            padding: 6px 10px; border: 1.5px solid #DDE1E7; border-radius: 8px;
+            font-size: 13px; color: #2C3E50; background: white; outline: none; cursor: pointer;
+        }
+        #map { flex: 1; min-height: 0; }
+
+        /* ── LOADING + TOAST ───────────────────────────── */
+        .loading-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(255,255,255,.65); align-items: center; justify-content: center; z-index: 9999;
+        }
+        .loading-overlay.on { display: flex; }
+        .spinner {
+            width: 40px; height: 40px; border: 3px solid #DDE1E7;
+            border-top-color: #C0392B; border-radius: 50%;
+            animation: spin .7s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        #toast {
+            position: fixed; bottom: 24px; right: 24px;
+            padding: 12px 20px; border-radius: 8px; font-size: 14px; font-weight: 500;
+            color: white; z-index: 10000;
+            transform: translateY(80px); opacity: 0; transition: all .3s;
+        }
+        #toast.show { transform: translateY(0); opacity: 1; }
+        #toast.err  { background: #C0392B; }
+        #toast.ok   { background: #27AE60; }
+        #toast.info { background: #2980B9; }
+
+        .empty { text-align: center; padding: 48px 24px; color: #7F8C8D; font-size: 14px; }
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-thumb { background: #DDE1E7; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div class="loading-overlay" id="loading"><div class="spinner"></div></div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<!-- ════════════════════════════════════════════════
+     LOGIN
+════════════════════════════════════════════════ -->
+<div id="login-screen">
+    <div class="login-brand">
+        <div class="brand-top">
+            <div class="brand-badge">AG</div>
+            <div class="brand-name">Alerte Géo</div>
+        </div>
+        <div class="brand-hero">
+            <h2>Coordonnez les secours, en temps réel.</h2>
+            <p class="lead">Plateforme d'alerte géolocalisée pour la gestion des interventions d'urgence à Lubumbashi.</p>
+            <div class="brand-points">
+                <div class="brand-point"><span class="dot"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span> Localisation du secouriste le plus proche</div>
+                <div class="brand-point"><span class="dot"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span> Notifications d'urgence instantanées</div>
+                <div class="brand-point"><span class="dot"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></span> Analyse spatiale des incidents</div>
+            </div>
+        </div>
+        <div class="brand-foot">© 2026 Alerte Géo · RD Congo</div>
+    </div>
+    <div class="login-form-side">
+        <div class="login-card">
+            <h1>Connexion</h1>
+            <p class="subtitle">Accédez au tableau de bord administrateur.</p>
+            <div class="form-group">
+                <label>Adresse e-mail</label>
+                <input type="email" id="login-email" placeholder="admin@alerte.cd" autocomplete="email" />
+            </div>
+            <div class="form-group">
+                <label>Mot de passe</label>
+                <input type="password" id="login-password" placeholder="Votre mot de passe" autocomplete="current-password" />
+            </div>
+            <button class="btn-primary" id="btn-login">Se connecter</button>
+            <div id="login-error"></div>
+        </div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════════════
+     APP
+════════════════════════════════════════════════ -->
+<div id="app" class="hidden">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="sidebar-logo">
+            <div class="logo-row">
+                <div class="logo-badge">AG</div>
+                <div>
+                    <div class="logo-title">Alerte Géo</div>
+                    <div class="logo-sub">Administration</div>
+                </div>
+            </div>
+        </div>
+        <nav class="nav">
+            <div class="nav-item active" data-view="dashboard">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>
+                </svg>
+                Dashboard
+            </div>
+            <div class="nav-item" data-view="carte">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                </svg>
+                Carte de chaleur
+            </div>
+            <div class="nav-item" data-view="alertes">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>
+                </svg>
+                Alertes
+            </div>
+            <div class="nav-item" data-view="organisations">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/>
+                </svg>
+                Organisations
+                <span class="nav-count" id="nav-sec-count">0</span>
+            </div>
+            <div class="nav-item" data-view="utilisateurs">
+                <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+                </svg>
+                Utilisateurs
+            </div>
+        </nav>
+        <div class="sidebar-footer">
+            <div class="user-chip">
+                <div class="user-avatar" id="user-avatar">A</div>
+                <div>
+                    <span class="user-name-label">Administrateur</span>
+                    <span class="user-name-value" id="user-name">N/D</span>
+                </div>
+            </div>
+            <button class="btn-logout" onclick="logout()">Déconnexion</button>
+        </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main">
+
+        <!-- ── DASHBOARD ──────────────────────────────── -->
+        <div id="view-dashboard" class="view active">
+            <div class="page-header">
+                <div>
+                    <h2>Tableau de bord</h2>
+                    <div class="sub">Statistiques globales · Lubumbashi, RDC</div>
+                </div>
+                <button class="btn-refresh" onclick="loadDashboard()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    Actualiser
+                </button>
+            </div>
+
+            <div class="kpi-grid">
+                <div class="kpi-card c-total">
+                    <div class="kpi-label">Total alertes</div>
+                    <div class="kpi-value" id="kpi-total">N/D</div>
+                    <div class="kpi-hint">toutes périodes</div>
+                </div>
+                <div class="kpi-card c-wait">
+                    <div class="kpi-label">En attente</div>
+                    <div class="kpi-value" id="kpi-wait">N/D</div>
+                    <div class="kpi-hint">sans réponse</div>
+                </div>
+                <div class="kpi-card c-active">
+                    <div class="kpi-label">En cours</div>
+                    <div class="kpi-value" id="kpi-active">N/D</div>
+                    <div class="kpi-hint">en traitement</div>
+                </div>
+                <div class="kpi-card c-today">
+                    <div class="kpi-label">Dernières 24h</div>
+                    <div class="kpi-value" id="kpi-today">N/D</div>
+                    <div class="kpi-hint">nouvelles alertes</div>
+                </div>
+            </div>
+
+            <div class="charts-grid">
+                <div class="chart-card">
+                    <div class="chart-title">Évolution des alertes sur 30 jours</div>
+                    <div class="chart-wrap"><canvas id="chart-evo"></canvas></div>
+                </div>
+                <div class="chart-card">
+                    <div class="chart-title">Distribution par type d'incident</div>
+                    <div class="chart-wrap"><canvas id="chart-types"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── CARTE ───────────────────────────────────── -->
+        <div id="view-carte" class="view">
+            <div class="map-toolbar">
+                <button class="map-toggle on" id="btn-chaleur" onclick="toggleLayer('chaleur', this, 'on')"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:5px"><path d="M12 2c1 3-1.5 4.5-1.5 7A2.5 2.5 0 0012 11.5 2.5 2.5 0 0014 9c2 2 3 4 3 6a5 5 0 11-10 0c0-3 2-5 5-13z"/></svg>Chaleur</button>
+                <button class="map-toggle" id="btn-incidents" onclick="toggleLayer('incidents', this, 'on-blue')"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:5px"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1112 6.5a2.5 2.5 0 010 5z"/></svg>Incidents</button>
+                <button class="map-toggle" id="btn-zones" onclick="toggleLayer('zones', this, 'on-green')"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:5px"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>Zones risque</button>
+                <div class="map-sep"></div>
+                <select id="map-type" onchange="refreshMap()">
+                    <option value="">Tous types</option>
+                    <option value="medical">Médical</option>
+                    <option value="securite">Sécurité</option>
+                    <option value="incendie">Incendie</option>
+                    <option value="accident">Accident</option>
+                </select>
+                <button class="btn-refresh" onclick="refreshMap()" style="border-radius:8px">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    Actualiser
+                </button>
+            </div>
+            <div id="map"></div>
+        </div>
+
+        <!-- ── ALERTES ─────────────────────────────────── -->
+        <div id="view-alertes" class="view">
+            <div class="page-header">
+                <div>
+                    <h2>Liste des alertes</h2>
+                    <div class="sub" id="alertes-count">Chargement…</div>
+                </div>
+                <button class="btn-refresh" onclick="loadAlertes()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    Actualiser
+                </button>
+            </div>
+            <div class="filter-bar">
+                <label>Type :</label>
+                <select id="f-type">
+                    <option value="">Tous</option>
+                    <option value="medical">Médical</option>
+                    <option value="securite">Sécurité</option>
+                    <option value="incendie">Incendie</option>
+                    <option value="accident">Accident</option>
+                    <option value="autre">Autre</option>
+                </select>
+                <label>Statut :</label>
+                <select id="f-statut">
+                    <option value="">Tous</option>
+                    <option value="en_attente">En attente</option>
+                    <option value="en_cours">En cours</option>
+                    <option value="en_route">En route</option>
+                    <option value="sur_place">Sur place</option>
+                    <option value="cloture">Clôturée</option>
+                    <option value="annulee">Annulée</option>
+                </select>
+                <button class="btn-filter" onclick="loadAlertes()">Filtrer</button>
+            </div>
+            <div class="table-card">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Statut</th>
+                            <th>Citoyen</th>
+                            <th>Coordonnées</th>
+                            <th>Date &amp; heure</th>
+                            <th>Délai prise en charge</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ── SECOURISTES ─────────────────────────────── -->
+        <div id="view-organisations" class="view">
+            <div class="page-header">
+                <div>
+                    <h2>Organisations</h2>
+                    <div class="sub" id="sec-count">Chargement</div>
+                </div>
+                <button class="btn-refresh" onclick="loadOrganisations()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    Actualiser
+                </button>
+            </div>
+            <div class="filter-bar">
+                <label>Validation :</label>
+                <select id="f-verif" onchange="loadOrganisations()">
+                    <option value="en_attente">En attente</option>
+                    <option value="verifie">Validées</option>
+                    <option value="rejete">Rejetées</option>
+                    <option value="">Toutes</option>
+                </select>
+            </div>
+            <div class="table-card">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Organisation</th>
+                            <th>Type</th>
+                            <th>Domaines</th>
+                            <th>Validation</th>
+                            <th>Inscrite le</th>
+                            <th style="text-align:right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sec-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ── UTILISATEURS ────────────────────────────── -->
+        <div id="view-utilisateurs" class="view">
+            <div class="page-header">
+                <div>
+                    <h2>Utilisateurs</h2>
+                    <div class="sub" id="users-count">Chargement…</div>
+                </div>
+                <button class="btn-refresh" onclick="loadUtilisateurs()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                    Actualiser
+                </button>
+            </div>
+            <div class="filter-bar">
+                <label>Rôle :</label>
+                <select id="f-role" onchange="loadUtilisateurs()">
+                    <option value="">Tous</option>
+                    <option value="citoyen">Citoyen</option>
+                    <option value="secouriste">Secouriste</option>
+                    <option value="organisation">Organisation</option>
+                    <option value="admin">Administrateur</option>
+                </select>
+                <label>Statut :</label>
+                <select id="f-actif" onchange="loadUtilisateurs()">
+                    <option value="">Tous</option>
+                    <option value="true">Actifs</option>
+                    <option value="false">Suspendus</option>
+                </select>
+                <input type="text" id="f-recherche" placeholder="Rechercher nom, e-mail…" style="padding:7px 10px;border:1.5px solid #DDE1E7;border-radius:7px;font-size:13px;outline:none;min-width:200px" onkeydown="if(event.key==='Enter')loadUtilisateurs()" />
+                <button class="btn-filter" onclick="loadUtilisateurs()">Rechercher</button>
+            </div>
+            <div class="table-card">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Utilisateur</th>
+                            <th>Rôle</th>
+                            <th>Téléphone</th>
+                            <th>Statut</th>
+                            <th>Inscrit le</th>
+                            <th style="text-align:right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="users-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </div><!-- /.main -->
+</div><!-- /#app -->
+
+<!-- ════════════════════════════════════════════════
+     MODAL · revue d'un secouriste
+════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="sec-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <div class="avatar-sm" id="sec-modal-avatar">?</div>
+            <div>
+                <div class="cell-main" id="sec-modal-name">N/D</div>
+                <div class="cell-sub" id="sec-modal-email">N/D</div>
+            </div>
+            <button class="modal-close" onclick="closeSecModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="modal-meta">
+                <div class="meta-item"><div class="meta-label">Type</div><div class="meta-value" id="sec-modal-type">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Validation</div><div class="meta-value" id="sec-modal-verif">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Domaines</div><div class="meta-value" id="sec-modal-statut">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Téléphone</div><div class="meta-value" id="sec-modal-tel">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Email</div><div class="meta-value" id="sec-modal-org">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Inscrite le</div><div class="meta-value" id="sec-modal-date">N/D</div></div>
+            </div>
+            <div class="motif-box hidden" id="sec-modal-motif"></div>
+            <div class="docs-title">Pièces justificatives</div>
+            <div id="sec-modal-docs"><div class="empty">Chargement…</div></div>
+        </div>
+        <div class="modal-footer" id="sec-modal-footer"></div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════════════
+     MODAL · détail d'une alerte
+════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="alerte-modal">
+    <div class="modal">
+        <div class="modal-header">
+            <div>
+                <div class="cell-main" id="al-modal-title">Détail de l'alerte</div>
+                <div class="cell-sub" id="al-modal-sub">N/D</div>
+            </div>
+            <button class="modal-close" onclick="closeAlerteModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="modal-meta">
+                <div class="meta-item"><div class="meta-label">Type</div><div class="meta-value" id="al-type">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Statut</div><div class="meta-value" id="al-statut">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Citoyen</div><div class="meta-value" id="al-citoyen">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Téléphone</div><div class="meta-value" id="al-tel">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Coordonnées</div><div class="meta-value" id="al-coords">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Délai prise en charge</div><div class="meta-value" id="al-delai">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Créée le</div><div class="meta-value" id="al-created">N/D</div></div>
+                <div class="meta-item"><div class="meta-label">Clôturée le</div><div class="meta-value" id="al-cloture">N/D</div></div>
+            </div>
+            <div class="docs-title">Description</div>
+            <div class="detail-desc" id="al-desc">N/D</div>
+        </div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════════════
+     MODAL · confirmation / saisie (remplace prompt/confirm)
+════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="dialog-modal">
+    <div class="modal" style="max-width:440px">
+        <div class="modal-header">
+            <div class="cell-main" id="dialog-title">Confirmation</div>
+            <button class="modal-close" onclick="dialogCancel()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p id="dialog-message" style="font-size:14px;color:#2C3E50;line-height:1.55"></p>
+            <textarea id="dialog-input" class="hidden" rows="3"
+                style="width:100%;margin-top:14px;padding:11px 13px;border:1.5px solid #DDE1E7;border-radius:10px;font-size:14px;font-family:inherit;color:#2C3E50;outline:none;resize:vertical"></textarea>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-sm btn-ghost" onclick="dialogCancel()">Annuler</button>
+            <button class="btn-sm btn-ok" id="dialog-confirm" onclick="dialogConfirm()">Confirmer</button>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+// ══════════════════════════════════════════════════════
+// CONFIGURATION · changer l'URL selon l'environnement
+// ══════════════════════════════════════════════════════
+const API = 'http://localhost:3005/api';
+
+// ══════════════════════════════════════════════════════
+// ÉTAT
+// ══════════════════════════════════════════════════════
+let token       = localStorage.getItem('ag_token');
+let currentUser = JSON.parse(localStorage.getItem('ag_user') || 'null');
+let map = null, heatLayer = null, markersLayer = null, zonesLayer = null;
+let chartEvo = null, chartTypes = null;
+const layersOn  = { chaleur: true, incidents: false, zones: false };
+
+const TYPE_LABELS  = { medical:'Médical', securite:'Sécurité', incendie:'Incendie', accident:'Accident', autre:'Autre' };
+const STATUT_LABELS = { en_attente:'En attente', en_cours:'En cours', en_route:'En route', sur_place:'Sur place', cloture:'Clôturée', annulee:'Annulée' };
+const TYPE_COLORS  = { medical:'#C0392B', securite:'#2980B9', incendie:'#E67E22', accident:'#8E44AD', autre:'#7F8C8D' };
+
+// ══════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+    if (token && currentUser) {
+        showApp();
+    }
+    document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+    document.getElementById('btn-login').addEventListener('click', doLogin);
+    document.querySelectorAll('.nav-item').forEach(el => el.addEventListener('click', () => navigate(el.dataset.view)));
+});
+
+// ══════════════════════════════════════════════════════
+// AUTH
+// ══════════════════════════════════════════════════════
+async function doLogin() {
+    const email    = document.getElementById('login-email').value.trim();
+    const password = document.getElementById('login-password').value;
+    const errEl    = document.getElementById('login-error');
+    const btn      = document.getElementById('btn-login');
+
+    if (!email || !password) { errEl.textContent = 'Remplissez tous les champs.'; return; }
+    btn.disabled = true; btn.textContent = 'Connexion…'; errEl.textContent = '';
+
+    try {
+        const res  = await fetch(`${API}/auth/login`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+        const json = await res.json();
+
+        if (json.success && json.data?.user?.role === 'admin') {
+            token = json.data.token; currentUser = json.data.user;
+            localStorage.setItem('ag_token', token);
+            localStorage.setItem('ag_user', JSON.stringify(currentUser));
+            showApp();
+        } else if (json.success) {
+            errEl.textContent = 'Accès réservé aux administrateurs.';
+        } else {
+            errEl.textContent = json.message || 'Identifiants incorrects.';
+        }
+    } catch {
+        errEl.textContent = 'Impossible de joindre le serveur (localhost:3000).';
+    } finally {
+        btn.disabled = false; btn.textContent = 'Se connecter';
+    }
+}
+
+function logout() {
+    token = null; currentUser = null;
+    localStorage.removeItem('ag_token'); localStorage.removeItem('ag_user');
+    document.getElementById('app').classList.add('hidden');
+    document.getElementById('login-screen').style.display = 'flex';
+}
+
+// ══════════════════════════════════════════════════════
+// APP INIT
+// ══════════════════════════════════════════════════════
+function showApp() {
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').classList.remove('hidden');
+    const initials = ((currentUser?.prenom?.[0] || '') + (currentUser?.nom?.[0] || '')).toUpperCase() || 'A';
+    document.getElementById('user-avatar').textContent = initials;
+    document.getElementById('user-name').textContent = [currentUser?.prenom, currentUser?.nom].filter(Boolean).join(' ') || 'N/D';
+    loadDashboard();
+    refreshSecCount();
+}
+
+// ══════════════════════════════════════════════════════
+// NAVIGATION
+// ══════════════════════════════════════════════════════
+function navigate(view) {
+    document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelector(`[data-view="${view}"]`).classList.add('active');
+    document.getElementById(`view-${view}`).classList.add('active');
+    if (view === 'carte')   { if (!map) initMap(); else map.invalidateSize(); }
+    if (view === 'alertes') loadAlertes();
+    if (view === 'organisations') loadOrganisations();
+    if (view === 'utilisateurs') loadUtilisateurs();
+    if (view === 'dashboard') loadDashboard();
+}
+
+// ══════════════════════════════════════════════════════
+// API HELPER
+// ══════════════════════════════════════════════════════
+async function api(path) {
+    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 401) { logout(); throw new Error('Session expirée, reconnectez-vous.'); }
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || `Erreur API : ${path}`);
+    return json.data;
+}
+
+// PATCH/POST avec corps JSON
+async function apiSend(path, method, body) {
+    const res = await fetch(`${API}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    if (res.status === 401) { logout(); throw new Error('Session expirée, reconnectez-vous.'); }
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || `Erreur API : ${path}`);
+    return json.data;
+}
+
+// Récupère un fichier protégé (JWT) sous forme de Blob → URL objet
+async function apiBlob(path) {
+    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 401) { logout(); throw new Error('Session expirée, reconnectez-vous.'); }
+    if (!res.ok) throw new Error('Fichier indisponible.');
+    return res.blob();
+}
+
+// ══════════════════════════════════════════════════════
+// DASHBOARD
+// ══════════════════════════════════════════════════════
+async function loadDashboard() {
+    loading(true);
+    try {
+        const stats = await api('/spatial/stats');
+        const t = stats.totaux || {};
+        document.getElementById('kpi-total').textContent  = t.total_alertes  ?? '0';
+        document.getElementById('kpi-wait').textContent   = t.en_attente      ?? '0';
+        document.getElementById('kpi-active').textContent = t.en_cours        ?? '0';
+        document.getElementById('kpi-today').textContent  = t.derniere_24h    ?? '0';
+        drawEvoChart(stats.evolution_30j || []);
+        drawTypesChart(stats.par_type || []);
+    } catch(e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+function drawEvoChart(data) {
+    const labels = data.map(e => { const d = new Date(e.jour); return `${d.getDate()}/${d.getMonth()+1}`; });
+    const values = data.map(e => e.nb_alertes);
+    if (chartEvo) chartEvo.destroy();
+    chartEvo = new Chart(document.getElementById('chart-evo').getContext('2d'), {
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{ label: 'Alertes', data: values,
+                borderColor: '#C0392B', backgroundColor: 'rgba(192,57,43,.08)',
+                borderWidth: 2.5, pointRadius: 3, pointBackgroundColor: '#C0392B',
+                tension: 0.35, fill: true }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 }, grid: { color: '#F0F3F7' } },
+                x: { grid: { display: false }, ticks: { maxTicksLimit: 10 } }
+            }
+        }
+    });
+}
+
+function drawTypesChart(data) {
+    const labels = data.map(t => TYPE_LABELS[t.type_incident] || t.type_incident);
+    const values = data.map(t => t.total);
+    const colors = data.map(t => TYPE_COLORS[t.type_incident] || '#BDC3C7');
+    if (chartTypes) chartTypes.destroy();
+    chartTypes = new Chart(document.getElementById('chart-types').getContext('2d'), {
+        type: 'doughnut',
+        data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 3, borderColor: '#fff', hoverOffset: 6 }] },
+        options: {
+            responsive: true, maintainAspectRatio: false, cutout: '62%',
+            plugins: { legend: { position: 'bottom', labels: { padding: 14, font: { size: 12 } } } }
+        }
+    });
+}
+
+// ══════════════════════════════════════════════════════
+// CARTE
+// ══════════════════════════════════════════════════════
+function initMap() {
+    map = L.map('map', { zoomControl: true }).setView([-11.6609, 27.4794], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a>', maxZoom: 18
+    }).addTo(map);
+    markersLayer = L.layerGroup();
+    zonesLayer   = L.layerGroup();
+    refreshMap();
+}
+
+async function refreshMap() {
+    if (!map) return;
+    loading(true);
+    try {
+        const type = document.getElementById('map-type').value;
+        const qs   = type ? `?type=${type}` : '';
+        const [chaleur, incidents, zones] = await Promise.all([
+            api('/spatial/chaleur?jours=30'),
+            api(`/spatial/incidents${qs}`),
+            api('/spatial/zones-risque')
+        ]);
+        buildHeatLayer(chaleur);
+        buildMarkers(incidents);
+        buildZones(zones);
+        applyLayers();
+    } catch(e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+function buildHeatLayer(data) {
+    if (heatLayer) map.removeLayer(heatLayer);
+    const pts = data.map(p => [+p.latitude, +p.longitude, +(p.poids || 1)]);
+    if (pts.length) {
+        heatLayer = L.heatLayer(pts, {
+            radius: 35, blur: 22, maxZoom: 17, max: 12,
+            gradient: { 0.25: '#2980B9', 0.55: '#F39C12', 0.8: '#E74C3C', 1.0: '#922B21' }
+        });
+    } else { heatLayer = null; }
+}
+
+function buildMarkers(data) {
+    markersLayer.clearLayers();
+    data.forEach(p => {
+        const color = TYPE_COLORS[p.type_incident] || '#7F8C8D';
+        const icon = L.divIcon({
+            className: '',
+            html: `<div style="width:13px;height:13px;background:${color};border:2.5px solid white;border-radius:50%;box-shadow:0 1px 5px rgba(0,0,0,.4)"></div>`,
+            iconSize: [13,13], iconAnchor: [6,6]
+        });
+        const date = p.horodatage_cloture
+            ? new Date(p.horodatage_cloture).toLocaleDateString('fr-FR')
+            : 'En cours';
+        L.marker([+p.latitude, +p.longitude], { icon })
+            .bindPopup(`<b>${TYPE_LABELS[p.type_incident] || p.type_incident}</b><br>Durée : ${p.duree_intervention || 'N/A'}<br>Date : ${date}`)
+            .addTo(markersLayer);
+    });
+}
+
+function buildZones(data) {
+    zonesLayer.clearLayers();
+    data.forEach(z => {
+        const r = Math.min(Math.max(z.nb_incidents * 180, 350), 2500);
+        const c = TYPE_COLORS[z.type_dominant] || '#7F8C8D';
+        L.circle([+z.latitude, +z.longitude], {
+            radius: r, color: c, fillColor: c, fillOpacity: .12, weight: 2, dashArray: '7 5'
+        })
+        .bindPopup(`<b>Zone à risque</b><br>Type dominant : ${TYPE_LABELS[z.type_dominant] || 'mixte'}<br>${z.nb_incidents} incident(s)`)
+        .addTo(zonesLayer);
+    });
+}
+
+function applyLayers() {
+    if (!map) return;
+    if (heatLayer)  { layersOn.chaleur    ? map.addLayer(heatLayer)    : map.removeLayer(heatLayer); }
+    layersOn.incidents ? map.addLayer(markersLayer) : map.removeLayer(markersLayer);
+    layersOn.zones     ? map.addLayer(zonesLayer)   : map.removeLayer(zonesLayer);
+}
+
+function toggleLayer(name, btn, cls) {
+    layersOn[name] = !layersOn[name];
+    btn.classList.toggle(cls, layersOn[name]);
+    applyLayers();
+}
+
+// ══════════════════════════════════════════════════════
+// ALERTES
+// ══════════════════════════════════════════════════════
+async function loadAlertes() {
+    const type   = document.getElementById('f-type').value;
+    const statut = document.getElementById('f-statut').value;
+    const qs = new URLSearchParams({ limite: 100 });
+    if (statut) qs.append('statut', statut);
+    loading(true);
+    try {
+        let data = await api(`/alertes?${qs}`);
+        if (type) data = data.filter(a => a.type_incident === type);
+        document.getElementById('alertes-count').textContent = `${data.length} alerte(s) trouvée(s)`;
+        renderTable(data);
+    } catch(e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+function renderTable(rows) {
+    const tbody = document.getElementById('tbody');
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6"><div class="empty">Aucune alerte trouvée</div></td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map(a => {
+        const type   = a.type_incident || 'autre';
+        const statut = a.statut || 'en_attente';
+        const nom    = [a.citoyen_prenom, a.citoyen_nom].filter(Boolean).join(' ') || 'N/D';
+        const tel    = a.citoyen_telephone ? `<div style="font-size:12px;color:#7F8C8D">${a.citoyen_telephone}</div>` : '';
+        const lat    = a.latitude ? (+a.latitude).toFixed(5) : '?';
+        const lng    = a.longitude ? (+a.longitude).toFixed(5) : '?';
+        const date   = a.created_at
+            ? new Date(a.created_at).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' })
+            : 'N/D';
+        let delai = 'N/D';
+        if (a.prise_en_charge_at && a.created_at) {
+            const d = Math.round((new Date(a.prise_en_charge_at) - new Date(a.created_at)) / 60000);
+            delai = d < 60 ? `${d} min` : `${Math.round(d/60)}h ${d%60}min`;
+        }
+        return `<tr class="clickable" onclick="openAlerteModal('${a.id}')">
+            <td><span class="badge ${type}">${TYPE_LABELS[type] || type}</span></td>
+            <td><span class="chip ${statut}">${STATUT_LABELS[statut] || statut}</span></td>
+            <td><div style="font-weight:500">${nom}</div>${tel}</td>
+            <td style="font-size:12px;color:#7F8C8D;font-family:monospace">${lat}, ${lng}</td>
+            <td style="font-size:12px;color:#7F8C8D">${date}</td>
+            <td style="font-size:13px;color:${a.prise_en_charge_at ? '#27AE60' : '#F39C12'};font-weight:500">${delai}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ══════════════════════════════════════════════════════
+// SECOURISTES · certification
+// ══════════════════════════════════════════════════════
+const TYPE_SEC_LABELS = { etatique: 'Étatique', prive: 'Privé' };
+const DOC_LABELS = {
+    piece_identite:        "Pièce d'identité",
+    certificat_secourisme: 'Certificat de secourisme',
+    licence:               'Licence',
+    agrement:              'Agrément',
+    autre:                 'Autre document'
+};
+const AVATAR_COLORS = ['#C0392B', '#2980B9', '#27AE60', '#E67E22', '#8E44AD', '#16A085', '#D35400'];
+const VERIF_LABELS      = { en_attente: 'En attente', verifie: 'Vérifié', rejete: 'Rejeté' };
+const STATUT_SEC_LABELS = { en_service: 'En service', hors_service: 'Hors service', en_intervention: 'En intervention' };
+const ROLE_LABELS       = { citoyen: 'Citoyen', secouriste: 'Secouriste', organisation: 'Organisation', admin: 'Administrateur' };
+
+let _secList    = [];   // secouristes chargés (selon filtre)
+let _currentSec = null; // secouriste affiché dans le modal
+
+function avatarColor(key) {
+    let h = 0;
+    for (const c of (key || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+function initials(prenom, nom) {
+    return ((prenom?.[0] || '') + (nom?.[0] || '')).toUpperCase() || '?';
+}
+
+function setSecCount(n) {
+    const badge = document.getElementById('nav-sec-count');
+    badge.textContent = n;
+    badge.classList.toggle('show', n > 0);
+}
+
+// Compteur du badge sidebar : nombre d'organisations en attente de validation.
+async function refreshSecCount() {
+    try { setSecCount((await api('/organisations?statut=en_attente')).length); } catch {}
+}
+
+async function loadOrganisations() {
+    const verif = document.getElementById('f-verif').value;
+    const qs = new URLSearchParams();
+    if (verif) qs.append('statut', verif);
+    loading(true);
+    try {
+        _secList = await api(`/organisations?${qs}`);
+        document.getElementById('sec-count').textContent = `${_secList.length} organisation(s)`;
+        renderOrgTable(_secList);
+        refreshSecCount();
+    } catch (e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+function renderOrgTable(rows) {
+    const tbody = document.getElementById('sec-tbody');
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6"><div class="empty">Aucune organisation pour ce filtre</div></td></tr>';
+        return;
+    }
+    tbody.innerHTML = rows.map(o => {
+        const nom    = o.nom || 'N/D';
+        const type   = o.type || 'prive';
+        const verif  = o.statut_verification || 'en_attente';
+        const dom    = (o.domaines || []).join(', ') || 'N/D';
+        const date   = o.created_at
+            ? new Date(o.created_at).toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric' })
+            : 'N/D';
+        const nbDocs = o.nb_documents || 0;
+        return `<tr>
+            <td>
+                <div class="cell-id">
+                    <div class="avatar-sm" style="background:${avatarColor(nom)}">${nom.slice(0,2).toUpperCase()}</div>
+                    <div>
+                        <div class="cell-main">${nom}</div>
+                        <div class="cell-sub">${o.email || ''}</div>
+                    </div>
+                </div>
+            </td>
+            <td><span class="type-tag ${type}">${TYPE_SEC_LABELS[type] || type}</span></td>
+            <td style="font-size:12px;color:#7F8C8D">${dom}</td>
+            <td><span class="chip ${verif}">${VERIF_LABELS[verif] || verif}</span></td>
+            <td style="font-size:12px;color:#7F8C8D">${date} (${nbDocs} pièce(s))</td>
+            <td><div class="row-actions"><button class="btn-sm btn-ghost" onclick="openOrgModal('${o.id}')">Examiner</button></div></td>
+        </tr>`;
+    }).join('');
+}
+
+async function decideOrganisation(id, decision) {
+    const org = _secList.find(o => o.id === id);
+    const etaitValidee = org && org.statut_verification === 'verifie';
+    let motif;
+    if (decision === 'rejete') {
+        motif = await uiDialog({
+            title:   etaitValidee ? 'Suspendre la validation' : 'Refuser l\'organisation',
+            message: 'Ses secouristes ne seront pas sollicités. Indiquez un motif (facultatif).',
+            withInput: true,
+            inputPlaceholder: 'Motif communiqué à l\'organisation',
+            confirmLabel: etaitValidee ? 'Suspendre' : 'Refuser',
+            danger: true
+        });
+        if (motif === null) return; // annulé
+    }
+    loading(true);
+    try {
+        await apiSend(`/organisations/${id}/verifier`, 'PATCH',
+            decision === 'rejete' ? { decision, motif: motif || undefined } : { decision });
+        toast(decision === 'verifie' ? 'Organisation approuvée' : 'Organisation refusée',
+              decision === 'verifie' ? 'ok' : 'info');
+        closeSecModal();
+        loadOrganisations();
+    } catch (e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+async function openOrgModal(id) {
+    const o = _secList.find(x => x.id === id);
+    if (!o) return;
+    const verif = o.statut_verification || 'en_attente';
+
+    document.getElementById('sec-modal-avatar').textContent = (o.nom || 'O').slice(0,2).toUpperCase();
+    document.getElementById('sec-modal-avatar').style.background = avatarColor(o.nom || 'O');
+    document.getElementById('sec-modal-name').textContent  = o.nom || 'N/D';
+    document.getElementById('sec-modal-email').textContent = o.email || 'N/D';
+    document.getElementById('sec-modal-type').textContent  = TYPE_SEC_LABELS[o.type] || o.type || 'N/D';
+    document.getElementById('sec-modal-verif').innerHTML   = `<span class="chip ${verif}">${VERIF_LABELS[verif] || verif}</span>`;
+    document.getElementById('sec-modal-statut').textContent = (o.domaines || []).join(', ') || 'N/D';
+    document.getElementById('sec-modal-tel').textContent   = o.telephone || 'N/D';
+    document.getElementById('sec-modal-org').textContent   = o.email || 'N/D';
+    document.getElementById('sec-modal-date').textContent  = o.created_at
+        ? new Date(o.created_at).toLocaleDateString('fr-FR') : 'N/D';
+
+    const motifBox = document.getElementById('sec-modal-motif');
+    if (verif === 'rejete' && o.motif_rejet) {
+        motifBox.textContent = `Motif du refus : ${o.motif_rejet}`;
+        motifBox.classList.remove('hidden');
+    } else { motifBox.classList.add('hidden'); }
+
+    const footer = document.getElementById('sec-modal-footer');
+    if (verif === 'en_attente') {
+        footer.innerHTML = `<button class="btn-sm btn-danger" onclick="decideOrganisation('${o.id}','rejete')">Refuser</button>
+                            <button class="btn-sm btn-ok" onclick="decideOrganisation('${o.id}','verifie')">Approuver</button>`;
+    } else if (verif === 'verifie') {
+        footer.innerHTML = `<button class="btn-sm btn-danger" onclick="decideOrganisation('${o.id}','rejete')">Suspendre la validation</button>`;
+    } else {
+        footer.innerHTML = `<button class="btn-sm btn-ok" onclick="decideOrganisation('${o.id}','verifie')">Approuver</button>`;
+    }
+
+    document.getElementById('sec-modal-docs').innerHTML = '<div class="empty">Chargement</div>';
+    document.getElementById('sec-modal').classList.add('on');
+
+    try {
+        const docs = await api(`/organisations/${id}/documents`);
+        const box = document.getElementById('sec-modal-docs');
+        if (!docs.length) { box.innerHTML = '<div class="empty">Aucune pièce justificative fournie.</div>'; return; }
+        box.innerHTML = docs.map(d => {
+            const ko = d.taille_octets ? `${Math.round(d.taille_octets / 1024)} Ko` : '';
+            return `<div class="doc-item">
+                <div class="doc-info">
+                    <div class="doc-name">${DOC_LABELS[d.type_document] || d.type_document}</div>
+                    <div class="doc-sub">${d.nom_original || ''} ${ko ? '- ' + ko : ''}</div>
+                </div>
+                <button class="doc-view" onclick="viewOrgDocument('${d.id}')">Visualiser</button>
+            </div>`;
+        }).join('');
+    } catch (e) {
+        document.getElementById('sec-modal-docs').innerHTML =
+            `<div class="empty">Impossible de charger les pièces : ${e.message}</div>`;
+    }
+}
+
+async function viewOrgDocument(docId) {
+    loading(true);
+    try {
+        const blob = await apiBlob(`/organisations/documents/${docId}/fichier`);
+        const url  = URL.createObjectURL(blob);
+        window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+// Conservé pour les handlers Échap/clic (la modale secouriste n'est plus utilisée).
+function closeSecModal() {
+    const m = document.getElementById('sec-modal');
+    if (m) m.classList.remove('on');
+}
+
+// ══════════════════════════════════════════════════════
+// UTILISATEURS, gestion des comptes
+// ══════════════════════════════════════════════════════
+let _usersList = [];
+
+async function loadUtilisateurs() {
+    const role      = document.getElementById('f-role').value;
+    const actif     = document.getElementById('f-actif').value;
+    const recherche = document.getElementById('f-recherche').value.trim();
+    const qs = new URLSearchParams();
+    if (role)      qs.append('role', role);
+    if (actif)     qs.append('actif', actif);
+    if (recherche) qs.append('recherche', recherche);
+    loading(true);
+    try {
+        _usersList = await api(`/utilisateurs?${qs}`);
+        document.getElementById('users-count').textContent = `${_usersList.length} compte(s)`;
+        renderUsersTable(_usersList);
+    } catch (e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+function renderUsersTable(rows) {
+    const tbody = document.getElementById('users-tbody');
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6"><div class="empty">Aucun utilisateur trouvé</div></td></tr>';
+        return;
+    }
+    const moi = currentUser?.id;
+    tbody.innerHTML = rows.map(u => {
+        const nom  = [u.prenom, u.nom].filter(Boolean).join(' ') || 'N/D';
+        const role = u.role || 'citoyen';
+        const date = u.created_at
+            ? new Date(u.created_at).toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric' })
+            : 'N/D';
+        const action = (u.id === moi)
+            ? `<span style="font-size:12px;color:#BDC3C7">Vous</span>`
+            : (u.actif
+                ? `<button class="btn-sm btn-danger" onclick="toggleUserStatut('${u.id}', false)">Suspendre</button>`
+                : `<button class="btn-sm btn-ok" onclick="toggleUserStatut('${u.id}', true)">Réactiver</button>`);
+        return `<tr>
+            <td>
+                <div class="cell-id">
+                    <div class="avatar-sm" style="background:${avatarColor(nom)}">${initials(u.prenom, u.nom)}</div>
+                    <div>
+                        <div class="cell-main">${nom}</div>
+                        <div class="cell-sub">${u.email || ''}</div>
+                    </div>
+                </div>
+            </td>
+            <td><span class="role-tag ${role}">${ROLE_LABELS[role] || role}</span></td>
+            <td style="font-size:13px;color:#7F8C8D">${u.telephone || 'N/D'}</td>
+            <td><span class="chip ${u.actif ? 'actif' : 'suspendu'}">${u.actif ? 'Actif' : 'Suspendu'}</span></td>
+            <td style="font-size:12px;color:#7F8C8D">${date}</td>
+            <td><div class="row-actions">${action}</div></td>
+        </tr>`;
+    }).join('');
+}
+
+async function toggleUserStatut(id, actif) {
+    const u   = _usersList.find(x => x.id === id);
+    const nom = u ? ([u.prenom, u.nom].filter(Boolean).join(' ') || u.email) : 'ce compte';
+    const ok = await uiDialog({
+        title:   actif ? 'Réactiver le compte' : 'Suspendre le compte',
+        message: actif
+            ? `Réactiver le compte de ${nom} ? L'utilisateur pourra de nouveau se connecter.`
+            : `Suspendre le compte de ${nom} ? L'utilisateur ne pourra plus se connecter.`,
+        confirmLabel: actif ? 'Réactiver' : 'Suspendre',
+        danger: !actif
+    });
+    if (!ok) return;
+    loading(true);
+    try {
+        await apiSend(`/utilisateurs/${id}/statut`, 'PATCH', { actif });
+        toast(actif ? 'Compte réactivé' : 'Compte suspendu', actif ? 'ok' : 'info');
+        loadUtilisateurs();
+    } catch (e) { toast(e.message, 'err'); }
+    finally { loading(false); }
+}
+
+// ══════════════════════════════════════════════════════
+// DÉTAIL D'UNE ALERTE
+// ══════════════════════════════════════════════════════
+async function openAlerteModal(id) {
+    document.getElementById('alerte-modal').classList.add('on');
+    ['al-type','al-statut','al-citoyen','al-tel','al-coords','al-delai','al-created','al-cloture']
+        .forEach(i => document.getElementById(i).textContent = '…');
+    document.getElementById('al-desc').textContent = '…';
+    try {
+        const a      = await api(`/alertes/${id}`);
+        const type   = a.type_incident || 'autre';
+        const statut = a.statut || 'en_attente';
+        document.getElementById('al-modal-sub').textContent = `Réf. ${String(id).slice(0,8)}`;
+        document.getElementById('al-type').innerHTML    = `<span class="badge ${type}">${TYPE_LABELS[type] || type}</span>`;
+        document.getElementById('al-statut').innerHTML  = `<span class="chip ${statut}">${STATUT_LABELS[statut] || statut}</span>`;
+        document.getElementById('al-citoyen').textContent = [a.citoyen_prenom, a.citoyen_nom].filter(Boolean).join(' ') || 'N/D';
+        document.getElementById('al-tel').textContent     = a.citoyen_telephone || 'N/D';
+        document.getElementById('al-coords').textContent  = (a.latitude && a.longitude)
+            ? `${(+a.latitude).toFixed(5)}, ${(+a.longitude).toFixed(5)}` : 'N/D';
+        let delai = 'N/D';
+        if (a.prise_en_charge_at && a.created_at) {
+            const d = Math.round((new Date(a.prise_en_charge_at) - new Date(a.created_at)) / 60000);
+            delai = d < 60 ? `${d} min` : `${Math.round(d/60)}h ${d%60}min`;
+        }
+        document.getElementById('al-delai').textContent   = delai;
+        document.getElementById('al-created').textContent = a.created_at ? new Date(a.created_at).toLocaleString('fr-FR') : 'N/D';
+        document.getElementById('al-cloture').textContent = a.cloture_at ? new Date(a.cloture_at).toLocaleString('fr-FR') : 'N/D';
+        document.getElementById('al-desc').textContent    = a.description || 'Aucune description fournie.';
+    } catch (e) { toast(e.message, 'err'); closeAlerteModal(); }
+}
+function closeAlerteModal() { document.getElementById('alerte-modal').classList.remove('on'); }
+
+// ══════════════════════════════════════════════════════
+// DIALOGUE (confirmation / saisie) · remplace prompt/confirm
+// ══════════════════════════════════════════════════════
+let _dialogResolve = null;
+let _dialogWithInput = false;
+
+function uiDialog({ title = 'Confirmation', message = '', withInput = false,
+                    inputPlaceholder = '', confirmLabel = 'Confirmer', danger = false }) {
+    return new Promise(resolve => {
+        _dialogResolve   = resolve;
+        _dialogWithInput = withInput;
+        document.getElementById('dialog-title').textContent   = title;
+        document.getElementById('dialog-message').textContent = message;
+        const input = document.getElementById('dialog-input');
+        input.value = '';
+        input.placeholder = inputPlaceholder;
+        input.classList.toggle('hidden', !withInput);
+        const btn = document.getElementById('dialog-confirm');
+        btn.textContent = confirmLabel;
+        btn.className   = 'btn-sm ' + (danger ? 'btn-danger' : 'btn-ok');
+        document.getElementById('dialog-modal').classList.add('on');
+        if (withInput) setTimeout(() => input.focus(), 50);
+    });
+}
+function dialogConfirm() {
+    const val = _dialogWithInput ? document.getElementById('dialog-input').value : true;
+    document.getElementById('dialog-modal').classList.remove('on');
+    if (_dialogResolve) { _dialogResolve(val); _dialogResolve = null; }
+}
+function dialogCancel() {
+    document.getElementById('dialog-modal').classList.remove('on');
+    if (_dialogResolve) { _dialogResolve(null); _dialogResolve = null; }
+}
+
+// Fermer les modals par clic sur le fond ou touche Échap
+document.addEventListener('click', e => {
+    if (e.target.id === 'sec-modal')    closeSecModal();
+    if (e.target.id === 'alerte-modal') closeAlerteModal();
+    if (e.target.id === 'dialog-modal') dialogCancel();
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeSecModal(); closeAlerteModal(); dialogCancel(); }
+});
+
+// ══════════════════════════════════════════════════════
+// UI HELPERS
+// ══════════════════════════════════════════════════════
+function loading(v) { document.getElementById('loading').classList.toggle('on', v); }
+
+let _tTimeout;
+function toast(msg, type = 'info') {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.className = `show ${type}`;
+    clearTimeout(_tTimeout);
+    _tTimeout = setTimeout(() => { el.className = ''; }, 3800);
+}
+</script>
+</body>
+</html>

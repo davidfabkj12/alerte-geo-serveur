@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alerte Géo · Portail Organisation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #F8F9FA; color: #2C3E50; }
+  .hidden { display: none !important; }
+
+  /* ── LOGIN ───────────────────────────── */
+  #auth-screen { min-height: 100vh; display: flex; background: #F4F6F9; }
+  .auth-brand {
+    flex: 1; position: relative; overflow: hidden; color: #fff; padding: 56px 52px;
+    background: linear-gradient(150deg, #C0392B 0%, #922B21 52%, #2C3E50 100%);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .auth-brand::after { content:''; position:absolute; width:440px; height:440px; border-radius:50%; background:rgba(255,255,255,.06); top:-130px; right:-140px; }
+  .brand-top { display:flex; align-items:center; gap:12px; position:relative; z-index:1; }
+  .brand-badge { width:44px; height:44px; border-radius:13px; background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center; font-weight:800; }
+  .brand-name { font-size:17px; font-weight:700; }
+  .brand-hero { position:relative; z-index:1; }
+  .brand-hero h2 { font-size:31px; font-weight:800; line-height:1.2; max-width:430px; }
+  .brand-hero .lead { font-size:15px; color:rgba(255,255,255,.82); margin-top:16px; max-width:390px; line-height:1.6; }
+  .brand-foot { font-size:12px; color:rgba(255,255,255,.55); position:relative; z-index:1; }
+
+  .auth-form-side { flex:1; display:flex; align-items:center; justify-content:center; padding:40px; }
+  .auth-card { background:#fff; border-radius:18px; padding:40px; width:100%; max-width:440px; border:1px solid #EDF1F5; box-shadow:0 10px 40px rgba(44,62,80,.07); }
+  .auth-card h1 { font-size:22px; font-weight:700; color:#1F2D3D; }
+  .auth-card .subtitle { font-size:14px; color:#7F8C8D; margin:6px 0 24px; }
+  .form-group { margin-bottom:16px; }
+  .form-group label { display:block; font-size:13px; font-weight:500; margin-bottom:6px; }
+  .form-group input, .form-group select {
+    width:100%; padding:12px 14px; border:1.5px solid #DDE1E7; border-radius:10px; font-size:14px; outline:none; transition:border-color .2s, box-shadow .2s;
+  }
+  .form-group input:focus, .form-group select:focus { border-color:#C0392B; box-shadow:0 0 0 3px rgba(192,57,43,.1); }
+  .domaines { display:flex; flex-wrap:wrap; gap:8px; }
+  .domaine-chip { display:flex; align-items:center; gap:6px; font-size:13px; padding:7px 11px; border:1.5px solid #DDE1E7; border-radius:9px; cursor:pointer; user-select:none; }
+  .domaine-chip input { width:auto; }
+  .btn-primary { width:100%; padding:13px; background:#C0392B; color:#fff; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; margin-top:6px; transition:background .2s; }
+  .btn-primary:hover { background:#922B21; }
+  .btn-primary:disabled { opacity:.6; cursor:default; }
+  .auth-switch { text-align:center; font-size:13px; color:#7F8C8D; margin-top:18px; }
+  .auth-switch a { color:#C0392B; font-weight:600; cursor:pointer; }
+  .msg-error { color:#C0392B; font-size:13px; text-align:center; margin-top:12px; min-height:18px; }
+  .msg-ok { color:#27AE60; font-size:13px; text-align:center; margin-top:12px; min-height:18px; }
+  @media (max-width:860px){ .auth-brand{ display:none; } }
+
+  /* ── APP ─────────────────────────────── */
+  #app { display:flex; height:100vh; overflow:hidden; }
+  .sidebar { width:240px; background:#2C3E50; display:flex; flex-direction:column; flex-shrink:0; }
+  .sidebar-logo { padding:22px 20px 18px; border-bottom:1px solid rgba(255,255,255,.1); }
+  .logo-row { display:flex; align-items:center; }
+  .logo-badge { width:36px; height:36px; background:#C0392B; border-radius:8px; display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff; margin-right:10px; }
+  .logo-title { font-size:16px; font-weight:700; color:#fff; }
+  .logo-sub { font-size:11px; color:rgba(255,255,255,.4); margin-top:1px; }
+  .nav { padding:14px 0; flex:1; }
+  .nav-item { display:flex; align-items:center; padding:11px 20px; color:rgba(255,255,255,.55); cursor:pointer; font-size:14px; font-weight:500; border-left:3px solid transparent; user-select:none; transition:all .2s; }
+  .nav-item:hover { color:#fff; background:rgba(255,255,255,.06); }
+  .nav-item.active { color:#fff; background:rgba(192,57,43,.25); border-left-color:#C0392B; }
+  .sidebar-footer { padding:16px 20px; border-top:1px solid rgba(255,255,255,.1); }
+  .user-chip { display:flex; align-items:center; margin-bottom:12px; }
+  .user-avatar { width:34px; height:34px; background:#C0392B; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:#fff; margin-right:10px; }
+  .user-name-label { font-size:10px; color:rgba(255,255,255,.4); display:block; }
+  .user-name-value { font-size:13px; color:rgba(255,255,255,.85); font-weight:500; }
+  .btn-logout { width:100%; padding:9px; background:rgba(255,255,255,.08); color:rgba(255,255,255,.8); border:none; border-radius:8px; font-size:13px; cursor:pointer; }
+  .btn-logout:hover { background:rgba(255,255,255,.14); }
+
+  .main { flex:1; overflow-y:auto; padding:32px 36px; }
+  .page-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px; }
+  .page-title { font-size:22px; font-weight:700; color:#1F2D3D; }
+  .page-sub { font-size:13px; color:#7F8C8D; margin-top:3px; }
+  .btn-add { padding:11px 18px; background:#C0392B; color:#fff; border:none; border-radius:9px; font-size:14px; font-weight:600; cursor:pointer; }
+  .btn-add:hover { background:#922B21; }
+
+  .card { background:#fff; border:1px solid #EDF1F5; border-radius:14px; box-shadow:0 4px 16px rgba(44,62,80,.04); }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:#95A5A6; padding:14px 18px; border-bottom:1px solid #EDF1F5; }
+  td { padding:14px 18px; font-size:14px; border-bottom:1px solid #F4F6F8; vertical-align:middle; }
+  tr:last-child td { border-bottom:none; }
+  .badge { display:inline-block; font-size:11px; font-weight:600; padding:4px 10px; border-radius:20px; }
+  .b-verifie { background:#EAFAF1; color:#27AE60; }
+  .b-attente { background:#FEF9E7; color:#F39C12; }
+  .b-rejete  { background:#FDEDEC; color:#E74C3C; }
+  .b-actif   { background:#EAFAF1; color:#27AE60; }
+  .b-inactif { background:#F2F3F4; color:#7F8C8D; }
+  .act { font-size:12px; font-weight:600; color:#2C3E50; background:#F4F6F8; border:1px solid #E5E9ED; border-radius:7px; padding:6px 10px; cursor:pointer; margin-right:6px; }
+  .act:hover { background:#E9EDF1; }
+  .act.danger { color:#C0392B; }
+  .empty { text-align:center; color:#95A5A6; font-size:14px; padding:40px; }
+
+  /* dashboard org */
+  .info-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:18px; padding:22px; }
+  .info-item .k { font-size:12px; color:#95A5A6; text-transform:uppercase; letter-spacing:.03em; }
+  .info-item .v { font-size:15px; color:#2C3E50; margin-top:4px; font-weight:500; }
+  .banner { padding:14px 18px; border-radius:10px; font-size:14px; margin-bottom:18px; }
+  .banner.warn { background:#FEF9E7; color:#9A7D0A; border:1px solid #F7DC6F; }
+  .banner.err  { background:#FDEDEC; color:#943126; border:1px solid #F5B7B1; }
+  .banner.ok   { background:#EAFAF1; color:#1E8449; border:1px solid #A9DFBF; }
+
+  /* modal */
+  .overlay { position:fixed; inset:0; background:rgba(31,45,61,.45); display:flex; align-items:center; justify-content:center; padding:20px; z-index:50; }
+  .modal { background:#fff; border-radius:16px; width:100%; max-width:460px; padding:28px; }
+  .modal h3 { font-size:18px; font-weight:700; margin-bottom:18px; }
+  .modal .row { display:flex; gap:12px; }
+  .modal .row .form-group { flex:1; }
+  .modal-actions { display:flex; gap:10px; margin-top:8px; }
+  .btn-ghost { flex:1; padding:12px; background:#F4F6F8; color:#2C3E50; border:none; border-radius:10px; font-weight:600; cursor:pointer; }
+  .pwd-box { font-family:monospace; font-size:20px; letter-spacing:.05em; background:#F4F6F8; border:1.5px dashed #C0392B; border-radius:10px; padding:16px; text-align:center; margin:14px 0; user-select:all; }
+</style>
+</head>
+<body>
+
+<!-- ───────── AUTH ───────── -->
+<div id="auth-screen">
+  <div class="auth-brand">
+    <div class="brand-top"><div class="brand-badge">AG</div><div class="brand-name">Alerte Géo</div></div>
+    <div class="brand-hero">
+      <h2>Portail des organisations</h2>
+      <p class="lead">Gérez les secouristes de votre structure (hôpital, caserne…). Le système génère leurs identifiants ; vos agents interviennent dès que votre organisation est validée.</p>
+    </div>
+    <div class="brand-foot">Système d'alerte géolocalisée · RD Congo</div>
+  </div>
+  <div class="auth-form-side">
+    <!-- Login -->
+    <div class="auth-card" id="login-card">
+      <h1>Connexion</h1>
+      <p class="subtitle">Accédez à l'espace de votre organisation.</p>
+      <div class="form-group"><label>Email</label><input id="login-email" type="email" placeholder="hopital@alerte.cd"></div>
+      <div class="form-group"><label>Mot de passe</label><input id="login-pass" type="password" placeholder="••••••••"></div>
+      <button class="btn-primary" id="btn-login" onclick="login()">Se connecter</button>
+      <div class="msg-error" id="login-error"></div>
+      <div class="auth-switch">Pas encore de compte ? <a onclick="showRegister()">Inscrire mon organisation</a></div>
+    </div>
+    <!-- Register -->
+    <div class="auth-card hidden" id="register-card">
+      <h1>Inscrire une organisation</h1>
+      <p class="subtitle">Votre compte sera examiné par un administrateur.</p>
+      <div class="form-group"><label>Raison sociale</label><input id="r-nom" placeholder="Hôpital Général de…"></div>
+      <div class="row" style="display:flex;gap:12px">
+        <div class="form-group" style="flex:1"><label>Email</label><input id="r-email" type="email"></div>
+        <div class="form-group" style="flex:1"><label>Téléphone</label><input id="r-tel" placeholder="+243…"></div>
+      </div>
+      <div class="row" style="display:flex;gap:12px">
+        <div class="form-group" style="flex:1"><label>Mot de passe</label><input id="r-pass" type="password"></div>
+        <div class="form-group" style="flex:1"><label>Type</label>
+          <select id="r-type"><option value="etatique">Étatique</option><option value="prive">Privé</option></select>
+        </div>
+      </div>
+      <div class="form-group"><label>Domaines couverts</label>
+        <div class="domaines" id="r-domaines"></div>
+      </div>
+      <div class="form-group"><label>Adresse (optionnel)</label><input id="r-adresse"></div>
+      <button class="btn-primary" id="btn-register" onclick="register()">Créer le compte</button>
+      <div class="msg-error" id="register-error"></div>
+      <div class="msg-ok" id="register-ok"></div>
+      <div class="auth-switch">Déjà inscrit ? <a onclick="showLogin()">Se connecter</a></div>
+    </div>
+  </div>
+</div>
+
+<!-- ───────── APP ───────── -->
+<div id="app" class="hidden">
+  <div class="sidebar">
+    <div class="sidebar-logo"><div class="logo-row"><div class="logo-badge">AG</div>
+      <div><div class="logo-title">Alerte Géo</div><div class="logo-sub">Portail Organisation</div></div></div></div>
+    <div class="nav">
+      <div class="nav-item active" data-view="secouristes" onclick="switchView('secouristes')">Mes secouristes</div>
+      <div class="nav-item" data-view="organisation" onclick="switchView('organisation')">Mon organisation</div>
+    </div>
+    <div class="sidebar-footer">
+      <div class="user-chip"><div class="user-avatar" id="org-avatar">O</div>
+        <div><span class="user-name-label">Organisation</span><span class="user-name-value" id="org-name">-</span></div></div>
+      <button class="btn-logout" onclick="logout()">Déconnexion</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- Vue secouristes -->
+    <div id="view-secouristes">
+      <div class="page-head">
+        <div><div class="page-title">Mes secouristes</div><div class="page-sub" id="sec-count">-</div></div>
+        <button class="btn-add" onclick="openAddModal()">+ Ajouter un secouriste</button>
+      </div>
+      <div class="card"><table>
+        <thead><tr><th>Nom</th><th>Email</th><th>Téléphone</th><th>État</th><th>Statut op.</th><th style="text-align:right">Actions</th></tr></thead>
+        <tbody id="sec-tbody"></tbody>
+      </table><div class="empty hidden" id="sec-empty">Aucun secouriste. Cliquez sur « Ajouter ».</div></div>
+    </div>
+
+    <!-- Vue organisation -->
+    <div id="view-organisation" class="hidden">
+      <div class="page-head"><div><div class="page-title">Mon organisation</div><div class="page-sub">Profil et statut de validation</div></div></div>
+      <div id="org-banner"></div>
+      <div class="card"><div class="info-grid" id="org-info"></div></div>
+
+      <div class="page-head" style="margin-top:28px">
+        <div><div class="page-title" style="font-size:18px">Pièces justificatives</div>
+        <div class="page-sub">Licence ou agrément, transmis à l'administrateur pour validation</div></div>
+      </div>
+      <div class="card" style="padding:18px">
+        <div id="org-docs"></div>
+        <div style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:14px">
+          <div class="form-group" style="margin:0"><label>Type</label>
+            <select id="doc-type"><option value="licence">Licence</option><option value="agrement">Agrément</option><option value="autre">Autre</option></select>
+          </div>
+          <div class="form-group" style="margin:0; flex:1; min-width:200px"><label>Fichier (PDF, JPEG ou PNG, 5 Mo max)</label>
+            <input id="doc-file" type="file" accept="application/pdf,image/jpeg,image/png"></div>
+          <button class="btn-add" onclick="envoyerDocument()">Déposer</button>
+        </div>
+        <div class="msg-error" id="doc-error" style="text-align:left; margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal d'ajout -->
+<div class="overlay hidden" id="add-overlay">
+  <div class="modal">
+    <h3>Ajouter un secouriste</h3>
+    <div class="row">
+      <div class="form-group"><label>Nom</label><input id="a-nom"></div>
+      <div class="form-group"><label>Prénom</label><input id="a-prenom"></div>
+    </div>
+    <div class="form-group"><label>Téléphone</label><input id="a-tel" placeholder="+243…"></div>
+    <div class="form-group"><label>Email</label><input id="a-email" type="email"></div>
+    <div class="msg-error" id="add-error"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeModal('add-overlay')">Annuler</button>
+      <button class="btn-primary" style="margin-top:0" id="btn-add-sec" onclick="createSecouriste()">Créer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal mot de passe -->
+<div class="overlay hidden" id="pwd-overlay">
+  <div class="modal">
+    <h3 id="pwd-title">Identifiants du secouriste</h3>
+    <p style="font-size:14px;color:#7F8C8D">Communiquez ce mot de passe au secouriste. Il ne sera plus affiché.</p>
+    <div class="pwd-box" id="pwd-value">-</div>
+    <div class="modal-actions">
+      <button class="btn-primary" style="margin-top:0" onclick="closeModal('pwd-overlay')">J'ai noté</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ⚠️ Port REST du backend. Sur cette machine de dev le backend est exposé sur 3005
+// (3000 occupé). Adapter si besoin (admin-web pointe historiquement sur 3000).
+const API = 'http://localhost:3005/api';
+const DOMAINES = ['medical','securite','incendie','accident','autre'];
+const DOC_LABELS = { licence:'Licence', agrement:'Agrément', autre:'Autre', piece_identite:'Pièce d\'identité', certificat_secourisme:'Certificat' };
+
+let token = localStorage.getItem('ag_org_token');
+let org   = JSON.parse(localStorage.getItem('ag_org_user') || 'null');
+
+// ── démarrage ──
+(function init() {
+  // cases à cocher domaines (inscription)
+  document.getElementById('r-domaines').innerHTML = DOMAINES.map(d =>
+    `<label class="domaine-chip"><input type="checkbox" value="${d}">${d}</label>`).join('');
+  if (token && org) showApp();
+})();
+
+// ── auth ──
+function showRegister(){ document.getElementById('login-card').classList.add('hidden'); document.getElementById('register-card').classList.remove('hidden'); }
+function showLogin(){ document.getElementById('register-card').classList.add('hidden'); document.getElementById('login-card').classList.remove('hidden'); }
+
+async function login() {
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-pass').value;
+  const err = document.getElementById('login-error'); err.textContent = '';
+  const btn = document.getElementById('btn-login'); btn.disabled = true;
+  try {
+    const res = await fetch(`${API}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password}) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || 'Connexion échouée');
+    if (json.data.user.role !== 'organisation') throw new Error('Ce compte n\'est pas une organisation.');
+    token = json.data.token; org = json.data.user;
+    localStorage.setItem('ag_org_token', token);
+    localStorage.setItem('ag_org_user', JSON.stringify(org));
+    showApp();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function register() {
+  const err = document.getElementById('register-error'); const ok = document.getElementById('register-ok');
+  err.textContent = ''; ok.textContent = '';
+  const domaines = [...document.querySelectorAll('#r-domaines input:checked')].map(c => c.value);
+  const body = {
+    nom: document.getElementById('r-nom').value.trim(),
+    email: document.getElementById('r-email').value.trim(),
+    telephone: document.getElementById('r-tel').value.trim(),
+    password: document.getElementById('r-pass').value,
+    type: document.getElementById('r-type').value,
+    domaines,
+    adresse: document.getElementById('r-adresse').value.trim() || undefined
+  };
+  if (domaines.length === 0) { err.textContent = 'Sélectionnez au moins un domaine.'; return; }
+  const btn = document.getElementById('btn-register'); btn.disabled = true;
+  try {
+    const res = await fetch(`${API}/organisations/register`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    const json = await res.json();
+    if (!res.ok) throw new Error((json.errors && json.errors[0] && json.errors[0].message) || json.message || 'Échec');
+    ok.textContent = 'Compte créé - en attente de validation par un administrateur.';
+    setTimeout(showLogin, 2200);
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+function logout() { token=null; org=null; localStorage.removeItem('ag_org_token'); localStorage.removeItem('ag_org_user'); location.reload(); }
+
+function showApp() {
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  document.getElementById('org-name').textContent = org.nom || org.email;
+  document.getElementById('org-avatar').textContent = (org.nom || 'O').charAt(0).toUpperCase();
+  loadSecouristes();
+}
+
+// ── fetch helpers ──
+async function api(path, opts={}) {
+  const res = await fetch(`${API}${path}`, { ...opts, headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json', ...(opts.headers||{}) } });
+  const json = await res.json().catch(()=>({}));
+  if (res.status === 401) { logout(); throw new Error('Session expirée'); }
+  if (!res.ok) throw new Error((json.errors && json.errors[0] && json.errors[0].message) || json.message || 'Erreur');
+  return json.data;
+}
+
+// ── navigation ──
+function switchView(v) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === v));
+  document.getElementById('view-secouristes').classList.toggle('hidden', v !== 'secouristes');
+  document.getElementById('view-organisation').classList.toggle('hidden', v !== 'organisation');
+  if (v === 'secouristes') loadSecouristes();
+  if (v === 'organisation') loadOrganisation();
+}
+
+// ── secouristes ──
+async function loadSecouristes() {
+  try {
+    const list = await api('/organisations/mes-secouristes');
+    const tbody = document.getElementById('sec-tbody');
+    document.getElementById('sec-count').textContent = `${list.length} secouriste(s)`;
+    document.getElementById('sec-empty').classList.toggle('hidden', list.length > 0);
+    tbody.innerHTML = list.map(s => `
+      <tr>
+        <td><strong>${esc(s.prenom)} ${esc(s.nom)}</strong></td>
+        <td>${esc(s.email)}</td>
+        <td>${esc(s.telephone||'-')}</td>
+        <td><span class="badge ${s.actif?'b-actif':'b-inactif'}">${s.actif?'Actif':'Désactivé'}</span></td>
+        <td>${esc(s.statut)}</td>
+        <td style="text-align:right; white-space:nowrap">
+          <span class="act" onclick="toggleActif('${s.id}', ${!s.actif})">${s.actif?'Désactiver':'Activer'}</span>
+          <span class="act" onclick="resetMdp('${s.id}')">Réinit. mdp</span>
+          <span class="act danger" onclick="removeSecouriste('${s.id}', '${esc(s.prenom)} ${esc(s.nom)}')">Supprimer</span>
+        </td>
+      </tr>`).join('');
+  } catch (e) { alert(e.message); }
+}
+
+function openAddModal() {
+  ['a-nom','a-prenom','a-tel','a-email'].forEach(id => document.getElementById(id).value='');
+  document.getElementById('add-error').textContent='';
+  document.getElementById('add-overlay').classList.remove('hidden');
+}
+function closeModal(id){ document.getElementById(id).classList.add('hidden'); }
+
+async function createSecouriste() {
+  const err = document.getElementById('add-error'); err.textContent='';
+  const body = {
+    nom: document.getElementById('a-nom').value.trim(),
+    prenom: document.getElementById('a-prenom').value.trim(),
+    telephone: document.getElementById('a-tel').value.trim(),
+    email: document.getElementById('a-email').value.trim()
+  };
+  const btn = document.getElementById('btn-add-sec'); btn.disabled = true;
+  try {
+    const data = await api('/organisations/secouristes', { method:'POST', body:JSON.stringify(body) });
+    closeModal('add-overlay');
+    showPassword('Secouriste créé', data.motDePasse);
+    loadSecouristes();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function toggleActif(id, actif) {
+  try { await api(`/organisations/secouristes/${id}`, { method:'PATCH', body:JSON.stringify({ actif }) }); loadSecouristes(); }
+  catch (e) { alert(e.message); }
+}
+
+async function resetMdp(id) {
+  if (!confirm('Réinitialiser le mot de passe de ce secouriste ?')) return;
+  try { const data = await api(`/organisations/secouristes/${id}/reset-mdp`, { method:'POST' }); showPassword('Nouveau mot de passe', data.motDePasse); }
+  catch (e) { alert(e.message); }
+}
+
+async function removeSecouriste(id, nom) {
+  if (!confirm(`Supprimer ${nom} ? Cette action est définitive.`)) return;
+  try { await api(`/organisations/secouristes/${id}`, { method:'DELETE' }); loadSecouristes(); }
+  catch (e) { alert(e.message); }
+}
+
+function showPassword(title, mdp) {
+  document.getElementById('pwd-title').textContent = title;
+  document.getElementById('pwd-value').textContent = mdp;
+  document.getElementById('pwd-overlay').classList.remove('hidden');
+}
+
+// ── organisation ──
+async function chargerDocuments() {
+  try {
+    const docs = await api('/organisations/mes-documents');
+    const box = document.getElementById('org-docs');
+    if (!docs.length) { box.innerHTML = '<div style="color:#95A5A6;font-size:14px">Aucune pièce déposée pour le moment.</div>'; return; }
+    box.innerHTML = docs.map(d => `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #F4F6F8">
+        <span style="font-size:14px">${DOC_LABELS[d.type_document] || d.type_document} - ${esc(d.nom_original || '')}</span>
+        <span style="color:#95A5A6;font-size:12px">${new Date(d.uploaded_at).toLocaleDateString('fr-FR')}</span>
+      </div>`).join('');
+  } catch (e) { /* silencieux */ }
+}
+
+async function envoyerDocument() {
+  const err = document.getElementById('doc-error'); err.textContent = '';
+  const input = document.getElementById('doc-file');
+  const file = input.files[0];
+  if (!file) { err.textContent = 'Choisissez un fichier.'; return; }
+  const fd = new FormData();
+  fd.append('type_document', document.getElementById('doc-type').value);
+  fd.append('fichier', file);
+  try {
+    const res = await fetch(`${API}/organisations/documents`, { method:'POST', headers:{ Authorization:`Bearer ${token}` }, body: fd });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || 'Échec du dépôt');
+    input.value = '';
+    chargerDocuments();
+  } catch (e) { err.textContent = e.message; }
+}
+
+async function loadOrganisation() {
+  chargerDocuments();
+  try {
+    const o = await api('/organisations/moi');
+    const banner = document.getElementById('org-banner');
+    if (o.statut_verification === 'verifie') banner.innerHTML = `<div class="banner ok">Organisation validée - vos secouristes sont opérationnels.</div>`;
+    else if (o.statut_verification === 'en_attente') banner.innerHTML = `<div class="banner warn">En attente de validation par un administrateur. Vos secouristes ne seront pas encore sollicités.</div>`;
+    else banner.innerHTML = `<div class="banner err">Demande rejetée${o.motif_rejet ? ' : ' + esc(o.motif_rejet) : ''}.</div>`;
+
+    const statutBadge = { verifie:'b-verifie', en_attente:'b-attente', rejete:'b-rejete' }[o.statut_verification] || 'b-attente';
+    document.getElementById('org-info').innerHTML = `
+      <div class="info-item"><div class="k">Raison sociale</div><div class="v">${esc(o.nom)}</div></div>
+      <div class="info-item"><div class="k">Type</div><div class="v">${o.type === 'etatique' ? 'Étatique' : 'Privé'}</div></div>
+      <div class="info-item"><div class="k">Domaines</div><div class="v">${(o.domaines||[]).join(', ') || '-'}</div></div>
+      <div class="info-item"><div class="k">Validation</div><div class="v"><span class="badge ${statutBadge}">${o.statut_verification}</span></div></div>
+      <div class="info-item"><div class="k">Email</div><div class="v">${esc(o.email)}</div></div>
+      <div class="info-item"><div class="k">Téléphone</div><div class="v">${esc(o.telephone||'-')}</div></div>
+      <div class="info-item"><div class="k">Adresse</div><div class="v">${esc(o.adresse||'-')}</div></div>`;
+  } catch (e) { alert(e.message); }
+}
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+</script>
+</body>
+</html>
