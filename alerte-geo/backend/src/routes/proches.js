@@ -1,5 +1,5 @@
 const express = require('express')
-const { body, param, validationResult } = require('express-validator')
+const { body, param, query, validationResult } = require('express-validator')
 const procheService = require('../services/procheService')
 const { authenticate, authorize } = require('../middleware/auth')
 
@@ -29,6 +29,21 @@ router.get('/', async (req, res, next) => {
     next(err)
   }
 })
+
+// GET /api/proches/recherche?q=... — rechercher des citoyens à inviter
+router.get(
+  '/recherche',
+  [query('q').trim().isLength({ min: 2 }).withMessage('Saisissez au moins 2 caractères')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const resultats = await procheService.rechercherCitoyens(req.user.id, req.query.q)
+      res.json({ success: true, data: resultats })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
 
 // GET /api/proches/invitations — invitations que j'ai reçues
 router.get('/invitations', async (req, res, next) => {

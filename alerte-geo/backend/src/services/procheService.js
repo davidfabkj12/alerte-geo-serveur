@@ -138,13 +138,63 @@ async function repondreInvitation(utilisateurId, procheId, reponse) {
     WHERE id = $2
       AND proche_utilisateur_id = $3
       AND statut_invitation = 'invite'
-    RETURNING id, statut_invitation, reponse_at
+    RETURNING id, citoyen_id, statut_invitation, reponse_at
   `, [statut, procheId, utilisateurId])
 
   if (!maj) {
     throw new ProcheError(404, "Invitation introuvable ou déjà traitée")
   }
+
+  // Réciprocité : à l'acceptation, on crée le lien inverse pour que le réseau de
+  // proches soit mutuel. Sans ça, celui qui accepte (B) ne voit pas dans SA liste
+  // la personne qui l'a invité (A). On insère donc proches(citoyen=B, proche=A) en
+  // 'accepte'. ON CONFLICT : si le lien inverse existait déjà (ex. invitation
+  // croisée en attente), on le bascule en 'accepte'.
+  if (statut === 'accepte') {
+    // A = l'émetteur de l'invitation (déduit du citoyen_id de la ligne) ;
+    // B = celui qui accepte (utilisateurId connecté).
+    const emetteur = await db.oneOrNone(
+      `SELECT utilisateur_id FROM citoyens WHERE id = $1`,
+      [maj.citoyen_id]
+    )
+    const citoyenB = await db.oneOrNone(
+      `SELECT id FROM citoyens WHERE utilisateur_id = $1`,
+      [utilisateurId]
+    )
+    // Le lien inverse n'a de sens que si l'émetteur a un compte et que B est citoyen.
+    if (emetteur && citoyenB) {
+      await db.none(`
+        INSERT INTO proches (citoyen_id, proche_utilisateur_id, statut_invitation, reponse_at)
+        VALUES ($1, $2, 'accepte', NOW())
+        ON CONFLICT (citoyen_id, proche_utilisateur_id)
+        DO UPDATE SET statut_invitation = 'accepte', reponse_at = NOW()
+      `, [citoyenB.id, emetteur.utilisateur_id])
+    }
+  }
+
   return maj
+}
+
+/**
+ * Recherche de citoyens à inviter (par nom, prénom, email ou téléphone).
+ * Exclut le citoyen connecté lui-même. Renvoie un profil léger pour l'aperçu.
+ */
+async function rechercherCitoyens(utilisateurId, q) {
+  const terme = `%${q.trim()}%`
+  return db.manyOrNone(`
+    SELECT u.id, u.nom, u.prenom, u.email, u.telephone
+    FROM utilisateurs u
+    JOIN citoyens c ON c.utilisateur_id = u.id
+    WHERE u.id <> $1
+      AND u.actif = TRUE
+      AND (
+        u.nom ILIKE $2 OR u.prenom ILIKE $2
+        OR u.email ILIKE $2 OR u.telephone ILIKE $2
+        OR (u.prenom || ' ' || u.nom) ILIKE $2
+      )
+    ORDER BY u.prenom, u.nom
+    LIMIT 20
+  `, [utilisateurId, terme])
 }
 
 /** Le citoyen retire un proche de son réseau (suppression de la ligne). */
@@ -167,5 +217,6 @@ module.exports = {
   inviterProche,
   listerInvitations,
   repondreInvitation,
-  supprimerProche
+  supprimerProche,
+  rechercherCitoyens
 }

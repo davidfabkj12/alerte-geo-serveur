@@ -1,9 +1,11 @@
 const express        = require('express')
 const { body, param, query, validationResult } = require('express-validator')
 const alerteService  = require('../services/alerteService')
+const path           = require('path')
 const { authenticate, authorize } = require('../middleware/auth')
 const { bloquerSecouristeNonVerifie } = require('../middleware/secouriste')
 const { db } = require('../config/database')
+const { uploadRapport, DOC_DIR_RAPPORT } = require('../config/upload')
 
 const router = express.Router()
 
@@ -127,7 +129,9 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       longitude:     a.longitude,
       description:   a.description,
       created_at:    a.created_at,
-      secouriste:    a.secouriste_id ? {
+      // Le secouriste est assigné dès le dispatch (pour qu'il voie l'alerte dans sa
+      // liste), mais on ne l'expose au citoyen qu'à partir de la prise en charge.
+      secouriste:    (a.secouriste_id && a.statut !== 'en_attente') ? {
         id:           a.sec_utilisateur_id, // user id → topic secouristes/position/{id}
         nom:          a.sec_nom,
         prenom:       a.sec_prenom,
@@ -200,6 +204,96 @@ router.patch(
         citoyenUserId: req.user.id
       })
       res.json({ success: true, message: 'Alerte annulée', data: result })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// Vérifie que l'alerte existe et est bien assignée au secouriste connecté
+// (l'admin passe sans contrôle d'assignation). Renvoie l'id de l'alerte ou null.
+async function alerteDuSecouriste(alerteId, req) {
+  if (req.user.role === 'admin') {
+    const a = await db.oneOrNone('SELECT id FROM alertes WHERE id = $1', [alerteId])
+    return a ? a.id : null
+  }
+  const a = await db.oneOrNone(
+    `SELECT a.id
+       FROM alertes a
+       JOIN secouristes s ON s.id = a.secouriste_id
+      WHERE a.id = $1 AND s.utilisateur_id = $2`,
+    [alerteId, req.user.id]
+  )
+  return a ? a.id : null
+}
+
+// POST /api/alertes/:id/rapport — déposer le rapport d'intervention (texte et/ou PDF)
+router.post(
+  '/:id/rapport',
+  authenticate,
+  authorize('secouriste', 'admin'),
+  bloquerSecouristeNonVerifie,
+  (req, res, next) => {
+    uploadRapport.single('fichier')(req, res, (err) => {
+      if (err) return res.status(err.status || 400).json({ success: false, message: err.message })
+      next()
+    })
+  },
+  [
+    param('id').isUUID().withMessage('ID alerte invalide'),
+    body('texte').optional().isString().isLength({ max: 5000 })
+      .withMessage('Rapport trop long (max 5000 caractères)')
+  ],
+  validate,
+  async (req, res, next) => {
+    try {
+      const alerteId = await alerteDuSecouriste(req.params.id, req)
+      if (!alerteId) {
+        return res.status(403).json({ success: false, message: 'Alerte introuvable ou non assignée' })
+      }
+      const texte = (req.body.texte || '').trim()
+      if (!texte && !req.file) {
+        return res.status(400).json({ success: false, message: 'Rapport vide : texte ou PDF requis' })
+      }
+      const maj = await db.one(
+        `UPDATE alertes
+            SET rapport_texte   = COALESCE($1, rapport_texte),
+                rapport_fichier = COALESCE($2, rapport_fichier),
+                rapport_at      = NOW()
+          WHERE id = $3
+          RETURNING rapport_texte, rapport_at, (rapport_fichier IS NOT NULL) AS a_rapport_fichier`,
+        [texte || null, req.file ? req.file.filename : null, alerteId]
+      )
+      res.json({ success: true, message: 'Rapport enregistré', data: maj })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// GET /api/alertes/:id/rapport/fichier — télécharger le PDF du rapport
+router.get(
+  '/:id/rapport/fichier',
+  authenticate,
+  authorize('secouriste', 'admin'),
+  [param('id').isUUID().withMessage('ID alerte invalide')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const alerteId = await alerteDuSecouriste(req.params.id, req)
+      if (!alerteId) {
+        return res.status(403).json({ success: false, message: 'Alerte introuvable ou non assignée' })
+      }
+      const ligne = await db.oneOrNone('SELECT rapport_fichier FROM alertes WHERE id = $1', [alerteId])
+      if (!ligne || !ligne.rapport_fichier) {
+        return res.status(404).json({ success: false, message: 'Aucun PDF pour ce rapport' })
+      }
+      res.type('application/pdf')
+      res.sendFile(path.join(DOC_DIR_RAPPORT, ligne.rapport_fichier), (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).json({ success: false, message: 'Fichier indisponible sur le serveur' })
+        }
+      })
     } catch (err) {
       next(err)
     }

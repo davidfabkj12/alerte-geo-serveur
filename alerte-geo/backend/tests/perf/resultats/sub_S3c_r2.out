@@ -1,0 +1,20 @@
+/perf/mqtt_subscriber.py:69: DeprecationWarning: Callback API version 1 is deprecated, update to latest version
+  cli = mqtt.Client(client_id=args.client_id, clean_session=args.clean)
+[sub] connecte rc=0, abonne a 'test/run/s3c2' QoS1 (clean_session=True)
+[sub] >>> COUPURE cliente 10.0s
+[sub] <<< RECONNECTE
+[sub] connecte rc=0, abonne a 'test/run/s3c2' QoS1 (clean_session=True)
+[sub] timeout (plus de messages)
+
+===== RESULTATS ABONNE =====
+Attendus           : 100
+Recus (uniques)    : 81
+Taux de delivrance : 81.00 %
+Latence moyenne    : 1.5 ms
+Latence mediane    : 1.4 ms
+Latence p95        : 2.0 ms
+Latence max        : 8.2 ms
+Part < 4 s         : 100.00 %  (parmi les recus)
+Delivres < 4 s     : 81.00 %  (sur les attendus)
+Seq manquants      : [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+Detail ecrit dans  : resultats/S3_qos1_clean_r2.csv

@@ -108,9 +108,12 @@ function trouverSecouriste(latitude, longitude, typeIncident) {
  */
 async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, description }) {
 
-  // Récupérer l'id citoyen depuis utilisateur_id
+  // Récupérer l'id citoyen + son identité (pour la notification aux proches)
   const citoyen = await db.oneOrNone(
-    'SELECT id FROM citoyens WHERE utilisateur_id = $1',
+    `SELECT c.id, u.nom, u.prenom
+     FROM citoyens c
+     JOIN utilisateurs u ON u.id = c.utilisateur_id
+     WHERE c.utilisateur_id = $1`,
     [citoyenId]
   )
   if (!citoyen) {
@@ -165,10 +168,31 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
   }
 
   if (secouriste) {
+    // Assigner le secouriste DÈS le dispatch (et non seulement à la prise en charge) :
+    // l'alerte apparaît ainsi immédiatement dans « mes-alertes » du secouriste, donc
+    // accessible depuis sa liste sans dépendre de la notification temps réel.
+    await db.none('UPDATE alertes SET secouriste_id = $1 WHERE id = $2', [secouriste.id, alerte.id])
+
     publish(
       `alertes/nouvelle/${alerte.id}`,
       payloadAlerte,
       { qos: 2 }
+    )
+    // Notification ciblée au secouriste le plus proche : son app reçoit en temps réel
+    // « nouvelle intervention » sur son topic personnel (QoS 1).
+    publish(
+      `notifications/secouriste/${secouriste.utilisateur_id}`,
+      {
+        type:          'nouvelle_alerte',
+        alerte_id:     alerte.id,
+        type_incident: alerte.type_incident,
+        latitude:      alerte.latitude,
+        longitude:     alerte.longitude,
+        description:   alerte.description,
+        distance_m:    secouriste.distance_metres,
+        timestamp:     new Date().toISOString()
+      },
+      { qos: 1 }
     )
     console.log(`Alerte publiée → secouriste ${secouriste.prenom} ${secouriste.nom} (${secouriste.distance_metres}m)`)
   } else {
@@ -191,6 +215,8 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
       {
         alerte_id:  alerte.id,
         citoyen_id: citoyen.id,
+        nom:        citoyen.nom,
+        prenom:     citoyen.prenom,
         latitude:   alerte.latitude,
         longitude:  alerte.longitude,
         type:       alerte.type_incident
@@ -395,6 +421,8 @@ async function getAlerteById(id) {
       a.id, a.type_incident, a.statut,
       a.latitude, a.longitude, a.description,
       a.created_at, a.prise_en_charge_at, a.cloture_at,
+      a.rapport_texte, a.rapport_at,
+      (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
       u.telephone AS citoyen_telephone

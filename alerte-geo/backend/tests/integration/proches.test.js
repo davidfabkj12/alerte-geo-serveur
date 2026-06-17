@@ -170,6 +170,20 @@ describe('PATCH /api/proches/:id', () => {
     expect(res.body.data.statut_invitation).toBe('accepte')
   })
 
+  test("réciprocité — après acceptation, B voit A dans son réseau", async () => {
+    const invit = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+    await request(app).patch(`/api/proches/${invit.body.data.id}`)
+      .set('Authorization', `Bearer ${tokenB}`).send({ reponse: 'accepte' })
+
+    const reseauB = await request(app).get('/api/proches')
+      .set('Authorization', `Bearer ${tokenB}`)
+    expect(reseauB.statusCode).toBe(200)
+    expect(reseauB.body.data.length).toBe(1)
+    expect(reseauB.body.data[0].prenom).toBe('CitoyenA')
+    expect(reseauB.body.data[0].statut_invitation).toBe('accepte')
+  })
+
   test('un tiers ne peut pas répondre à une invitation qui ne lui est pas adressée — 404', async () => {
     const invit = await request(app).post('/api/proches')
       .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
@@ -210,6 +224,28 @@ describe('DELETE /api/proches/:id', () => {
       .delete('/api/proches/00000000-0000-0000-0000-000000000000')
       .set('Authorization', `Bearer ${tokenA}`)
     expect(res.statusCode).toBe(404)
+  })
+})
+
+describe('GET /api/proches/recherche', () => {
+  test('trouve un citoyen par prénom', async () => {
+    const res = await request(app).get('/api/proches/recherche?q=CitoyenB')
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.data.some(u => u.email.toLowerCase() === citoyenB.email.toLowerCase())).toBe(true)
+  })
+
+  test("exclut le citoyen connecté de ses propres résultats", async () => {
+    const res = await request(app).get('/api/proches/recherche?q=CitoyenA')
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.data.some(u => u.email.toLowerCase() === citoyenA.email.toLowerCase())).toBe(false)
+  })
+
+  test('requête trop courte — 400', async () => {
+    const res = await request(app).get('/api/proches/recherche?q=a')
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(400)
   })
 })
 

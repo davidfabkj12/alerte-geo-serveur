@@ -1,19 +1,34 @@
 const mqtt    = require('mqtt')
 require('dotenv').config()
 
-const BROKER_URL = `mqtt://${process.env.MQTT_HOST || 'localhost'}:${process.env.MQTT_PORT || 1883}`
+// Broker configurable : LOCAL (Mosquitto, mqtt://…:1883, en clair) ou ONLINE
+// (ex. HiveMQ Cloud, mqtts://…:8883, TLS + identifiants). Tout passe par les
+// variables d'environnement — aucun secret en dur. Defaut = local.
+const PROTOCOL   = process.env.MQTT_PROTOCOL || 'mqtt'           // 'mqtt' | 'mqtts'
+const HOST       = process.env.MQTT_HOST     || 'localhost'
+const PORT       = process.env.MQTT_PORT     || (PROTOCOL === 'mqtts' ? 8883 : 1883)
+const BROKER_URL = `${PROTOCOL}://${HOST}:${PORT}`
 
 let client = null
 
 function connect() {
   if (client && client.connected) return client
 
-  client = mqtt.connect(BROKER_URL, {
-    clientId:      process.env.MQTT_CLIENT_ID || 'backend-server',
-    clean:         true,
+  const options = {
+    clientId:        process.env.MQTT_CLIENT_ID || 'backend-server',
+    clean:           true,
     reconnectPeriod: 3000,
-    connectTimeout: 5000,
-  })
+    // 30 s : la 1re poignee de main TLS vers un broker en ligne (HiveMQ) peut
+    // depasser 5 s a froid. Sans effet en local (connexion quasi instantanee).
+    connectTimeout:  30000,
+  }
+  // Authentification requise par les brokers en ligne (HiveMQ Cloud, etc.)
+  if (process.env.MQTT_USERNAME) {
+    options.username = process.env.MQTT_USERNAME
+    options.password = process.env.MQTT_PASSWORD
+  }
+
+  client = mqtt.connect(BROKER_URL, options)
 
   client.on('connect', () => {
     console.log(`MQTT connecté — ${BROKER_URL}`)

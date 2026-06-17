@@ -122,7 +122,12 @@ CREATE TABLE alertes (
   description       TEXT,
   created_at        TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
   prise_en_charge_at TIMESTAMPTZ,
-  cloture_at        TIMESTAMPTZ
+  cloture_at        TIMESTAMPTZ,
+  -- Rapport d'intervention (optionnel, rédigé par le secouriste à la clôture) :
+  -- compte-rendu libre et/ou PDF joint.
+  rapport_texte     TEXT,
+  rapport_fichier   VARCHAR(255),
+  rapport_at        TIMESTAMPTZ
 );
 
 -- Table proches

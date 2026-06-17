@@ -234,6 +234,67 @@ router.get(
   }
 )
 
+// GET /api/secouristes/moi — profil du secouriste connecté (identité + organisation)
+router.get(
+  '/moi',
+  authenticate,
+  authorize('secouriste'),
+  async (req, res, next) => {
+    try {
+      const profil = await db.oneOrNone(
+        `SELECT
+           u.nom, u.prenom, u.email, u.telephone,
+           s.statut, s.type_secouriste,
+           o.nom  AS organisation,
+           o.type AS organisation_type
+         FROM secouristes s
+         JOIN utilisateurs u  ON u.id = s.utilisateur_id
+         LEFT JOIN organisations o ON o.id = s.organisation_id
+         WHERE s.utilisateur_id = $1`,
+        [req.user.id]
+      )
+      if (!profil) {
+        return res.status(404).json({ success: false, message: 'Profil secouriste introuvable' })
+      }
+      res.json({ success: true, data: profil })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// GET /api/secouristes/mon-historique — interventions passées (clôturées / annulées)
+router.get(
+  '/mon-historique',
+  authenticate,
+  authorize('secouriste'),
+  async (req, res, next) => {
+    try {
+      const alertes = await db.manyOrNone(
+        `SELECT
+           a.id, a.type_incident, a.statut,
+           a.latitude, a.longitude, a.description,
+           a.created_at, a.prise_en_charge_at, a.cloture_at,
+           a.rapport_texte, a.rapport_at,
+           (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,
+           u.nom AS citoyen_nom, u.prenom AS citoyen_prenom,
+           u.telephone AS citoyen_telephone
+         FROM alertes a
+         JOIN citoyens c ON c.id = a.citoyen_id
+         JOIN utilisateurs u ON u.id = c.utilisateur_id
+         JOIN secouristes s ON s.id = a.secouriste_id
+         WHERE s.utilisateur_id = $1
+           AND a.statut IN ('cloture', 'annulee')
+         ORDER BY a.cloture_at DESC NULLS LAST, a.created_at DESC`,
+        [req.user.id]
+      )
+      res.json({ success: true, data: alertes })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
 // ─────────────────────────────────────────────────────────────
 // Administration de la certification (réservé admin)
 // ─────────────────────────────────────────────────────────────

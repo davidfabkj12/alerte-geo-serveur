@@ -167,6 +167,16 @@ describe('POST /api/alertes', () => {
     expect(opts.qos).toBe(2)
   })
 
+  test('notifie le secouriste le plus proche sur son topic personnel', async () => {
+    await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${tokenCitoyen}`)
+      .send(alerteValide)
+
+    const topics = publish.mock.calls.map(c => c[0])
+    expect(topics.some(t => /^notifications\/secouriste\//.test(t))).toBe(true)
+  })
+
   test('refuse une 2e alerte tant qu\'une est déjà active — retourne 409', async () => {
     // 1re alerte → OK
     const r1 = await request(app)

@@ -1,0 +1,15 @@
+/perf/mqtt_subscriber.py:69: DeprecationWarning: Callback API version 1 is deprecated, update to latest version
+  cli = mqtt.Client(client_id=args.client_id, clean_session=args.clean)
+[sub] connecte rc=0, abonne a 'test/run/s4' QoS1 (clean_session=False)
+
+===== RESULTATS ABONNE =====
+Attendus           : 100
+Recus (uniques)    : 100
+Taux de delivrance : 100.00 %
+Latence moyenne    : 923.2 ms
+Latence mediane    : 899.3 ms
+Latence p95        : 1143.4 ms
+Latence max        : 1781.6 ms
+Part < 4 s         : 100.00 %  (parmi les recus)
+Delivres < 4 s     : 100.00 %  (sur les attendus)
+Detail ecrit dans  : resultats/S4_qos1_r1.csv
