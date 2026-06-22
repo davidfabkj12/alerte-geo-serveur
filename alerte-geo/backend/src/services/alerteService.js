@@ -33,7 +33,6 @@ async function trouverSecouristePlusProche(latitude, longitude, typeIncident, ex
     JOIN organisations o  ON o.id  = s.organisation_id
     JOIN utilisateurs  uo ON uo.id = o.utilisateur_id
     WHERE s.statut = 'en_service'
-      AND s.statut_verification = 'verifie'
       AND s.position IS NOT NULL
       AND u.actif = TRUE
       AND o.statut_verification = 'verifie'
@@ -89,7 +88,6 @@ async function trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncide
     JOIN organisations o  ON o.id  = s.organisation_id
     JOIN utilisateurs  uo ON uo.id = o.utilisateur_id
     WHERE s.statut = 'en_service'
-      AND s.statut_verification = 'verifie'
       AND s.position IS NOT NULL
       AND u.actif = TRUE
       AND o.statut_verification = 'verifie'
@@ -304,7 +302,6 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     FROM secouristes s
     JOIN utilisateurs u ON u.id = s.utilisateur_id
     WHERE s.statut = 'en_service'
-      AND s.statut_verification = 'verifie'
   `, [alerte.id, typeIncident])
 
   return {

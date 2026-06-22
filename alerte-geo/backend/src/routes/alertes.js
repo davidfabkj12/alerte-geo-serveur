@@ -3,7 +3,6 @@ const { body, param, query, validationResult } = require('express-validator')
 const alerteService  = require('../services/alerteService')
 const path           = require('path')
 const { authenticate, authorize } = require('../middleware/auth')
-const { bloquerSecouristeNonVerifie } = require('../middleware/secouriste')
 const { db } = require('../config/database')
 const { uploadRapport, DOC_DIR_RAPPORT } = require('../config/upload')
 
@@ -169,7 +168,6 @@ router.patch(
   '/:id/statut',
   authenticate,
   authorize('secouriste', 'admin'),
-  bloquerSecouristeNonVerifie,
   statutRules,
   validate,
   async (req, res, next) => {
@@ -195,7 +193,6 @@ router.patch(
   '/:id/repondre',
   authenticate,
   authorize('secouriste'),
-  bloquerSecouristeNonVerifie,
   [
     param('id').isUUID().withMessage('ID alerte invalide'),
     body('decision').isIn(['accepter', 'decliner']).withMessage('Décision invalide')
@@ -257,7 +254,6 @@ router.post(
   '/:id/rapport',
   authenticate,
   authorize('secouriste', 'admin'),
-  bloquerSecouristeNonVerifie,
   (req, res, next) => {
     uploadRapport.single('fichier')(req, res, (err) => {
       if (err) return res.status(err.status || 400).json({ success: false, message: err.message })

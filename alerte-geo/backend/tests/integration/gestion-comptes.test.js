@@ -35,8 +35,8 @@ beforeAll(async () => {
   adminId = admin.id
   adminToken = generateToken({ id: adminId, role: 'admin' })
 
-  // Secouriste « en attente » rattaché à une org (auto-inscription supprimée).
-  const sec = await creerSecouriste({ verification: 'en_attente' })
+  // Secouriste rattaché à une org (auto-inscription supprimée).
+  const sec = await creerSecouriste({})
   secToken   = sec.token
   secUserId  = sec.utilisateurId
   secId      = sec.secouristeId
@@ -63,18 +63,18 @@ describe('Roster des secouristes (admin)', () => {
     expect(res.body.data.find(s => s.id === secId)).toBeDefined()
   })
 
-  test('filtre verification=en_attente — homogène et contient le secouriste', async () => {
+  test('filtre statut=hors_service — homogène et contient le secouriste', async () => {
     const res = await request(app)
-      .get('/api/secouristes?verification=en_attente')
+      .get('/api/secouristes?statut=hors_service')
       .set('Authorization', `Bearer ${adminToken}`)
     expect(res.statusCode).toBe(200)
-    expect(res.body.data.every(s => s.statut_verification === 'en_attente')).toBe(true)
+    expect(res.body.data.every(s => s.statut === 'hors_service')).toBe(true)
     expect(res.body.data.find(s => s.id === secId)).toBeDefined()
   })
 
   test('valeur de filtre invalide — 400 (pas de 500)', async () => {
     const res = await request(app)
-      .get('/api/secouristes?verification=nimporte')
+      .get('/api/secouristes?statut=nimporte')
       .set('Authorization', `Bearer ${adminToken}`)
     expect(res.statusCode).toBe(400)
   })
@@ -83,35 +83,6 @@ describe('Roster des secouristes (admin)', () => {
     const res = await request(app)
       .get('/api/secouristes')
       .set('Authorization', `Bearer ${secToken}`)
-    expect(res.statusCode).toBe(403)
-  })
-})
-
-describe('Révocation de certification', () => {
-
-  beforeAll(async () => {
-    // Certifier puis passer en service
-    await request(app).patch(`/api/secouristes/${secId}/verification`)
-      .set('Authorization', `Bearer ${adminToken}`).send({ decision: 'verifie' })
-    await request(app).patch('/api/secouristes/statut')
-      .set('Authorization', `Bearer ${secToken}`).send({ statut: 'en_service' })
-  })
-
-  test('révoquer repasse en hors_service et statut rejete — 200', async () => {
-    const res = await request(app)
-      .patch(`/api/secouristes/${secId}/verification`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ decision: 'rejete', motif: 'Document expiré' })
-    expect(res.statusCode).toBe(200)
-    expect(res.body.data.statut_verification).toBe('rejete')
-    expect(res.body.data.statut).toBe('hors_service')
-  })
-
-  test('après révocation, le secouriste ne peut plus passer en service — 403', async () => {
-    const res = await request(app)
-      .patch('/api/secouristes/statut')
-      .set('Authorization', `Bearer ${secToken}`)
-      .send({ statut: 'en_service' })
     expect(res.statusCode).toBe(403)
   })
 })

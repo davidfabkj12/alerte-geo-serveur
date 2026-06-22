@@ -115,7 +115,7 @@ async function getProfil(organisationId) {
 async function listerSecouristes(organisationId) {
   return db.manyOrNone(`
     SELECT
-      s.id, s.statut, s.type_secouriste, s.statut_verification,
+      s.id, s.statut,
       u.id AS utilisateur_id, u.nom, u.prenom, u.email, u.telephone, u.actif
     FROM secouristes s
     JOIN utilisateurs u ON u.id = s.utilisateur_id
@@ -126,10 +126,11 @@ async function listerSecouristes(organisationId) {
 
 /**
  * Crée un secouriste rattaché à l'organisation et génère son mot de passe initial,
- * renvoyé EN CLAIR une seule fois (l'org le communique à l'agent). Le secouriste
- * est considéré vérifié car l'organisation (vérifiée par l'admin) en répond.
+ * renvoyé EN CLAIR une seule fois (l'org le communique à l'agent). Opérationnel
+ * dès la création : c'est l'organisation (déjà vérifiée par l'admin) qui en répond,
+ * il n'y a pas de certification individuelle.
  */
-async function creerSecouriste({ organisationId, orgType, nom, prenom, telephone, email }) {
+async function creerSecouriste({ organisationId, nom, prenom, telephone, email }) {
   const existing = await db.oneOrNone(
     'SELECT id FROM utilisateurs WHERE email = $1 OR telephone = $2',
     [email, telephone]
@@ -151,11 +152,10 @@ async function creerSecouriste({ organisationId, orgType, nom, prenom, telephone
       [nom, prenom, telephone, email, hash]
     )
     const s = await t.one(
-      `INSERT INTO secouristes
-         (utilisateur_id, organisation_id, type_secouriste, statut_verification, verifie_at)
-       VALUES ($/uid/, $/org/, $/type/, 'verifie', NOW())
-       RETURNING id, statut, type_secouriste, statut_verification`,
-      { uid: u.id, org: organisationId, type: orgType || 'prive' }
+      `INSERT INTO secouristes (utilisateur_id, organisation_id)
+       VALUES ($1, $2)
+       RETURNING id, statut`,
+      [u.id, organisationId]
     )
     return { ...s, utilisateur: u }
   })

@@ -34,11 +34,10 @@ async function creerOrganisationVerifiee({ domaines = ['medical', 'securite', 'i
  * @param {string} [opts.organisationId] org de rattachement (sinon créée + vérifiée)
  * @param {string} [opts.statut] 'en_service' | 'hors_service' | 'en_intervention'
  * @param {{lat:number,lng:number}} [opts.position] position GPS (sinon NULL)
- * @param {string} [opts.verification] statut_verification ('verifie' par défaut)
  * @param {string[]} [opts.domaines] domaines de l'org créée à la volée
  */
 async function creerSecouriste(opts = {}) {
-  const { statut = 'hors_service', position = null, verification = 'verifie', domaines } = opts
+  const { statut = 'hors_service', position = null, domaines } = opts
   const orgId = opts.organisationId || (await creerOrganisationVerifiee({ domaines })).organisationId
   const k = uid()
 
@@ -54,11 +53,10 @@ async function creerSecouriste(opts = {}) {
 
   const s = await db.one(
     `INSERT INTO secouristes
-       (utilisateur_id, organisation_id, statut, position, derniere_maj_pos,
-        type_secouriste, statut_verification, verifie_at)
-     VALUES ($1, $2, $3, ${posSql}, NOW(), 'prive', $4, NOW())
+       (utilisateur_id, organisation_id, statut, position, derniere_maj_pos)
+     VALUES ($1, $2, $3, ${posSql}, NOW())
      RETURNING id`,
-    [u.id, orgId, statut, verification]
+    [u.id, orgId, statut]
   )
 
   return {

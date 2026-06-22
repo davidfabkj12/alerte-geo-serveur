@@ -84,7 +84,7 @@ describe('POST /api/organisations/secouristes', () => {
 
     expect(res.statusCode).toBe(201)
     expect(res.body.data.motDePasse).toBeTruthy()
-    expect(res.body.data.secouriste.statut_verification).toBe('verifie')
+    expect(res.body.data.secouriste.statut).toBe('hors_service')
 
     // Le secouriste peut se connecter avec le mot de passe généré
     const login = await request(app).post('/api/auth/login')

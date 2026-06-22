@@ -184,7 +184,6 @@ router.post(
       const { nom, prenom, telephone, email } = req.body
       const result = await organisationService.creerSecouriste({
         organisationId: req.organisation.id,
-        orgType:        req.organisation.type,
         nom, prenom, telephone, email
       })
       res.status(201).json({

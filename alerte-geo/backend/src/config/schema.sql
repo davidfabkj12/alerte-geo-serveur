@@ -48,29 +48,8 @@ CREATE TABLE secouristes (
   statut               statut_sec_enum NOT NULL DEFAULT 'hors_service',
   position             GEOMETRY(Point, 4326),
   derniere_maj_pos     TIMESTAMPTZ,
-  organisation         VARCHAR(200),
-  -- Typologie + certification (secouristes privés / particuliers)
-  type_secouriste      type_secouriste_enum NOT NULL DEFAULT 'prive',
-  statut_verification  statut_verif_enum    NOT NULL DEFAULT 'en_attente',
-  verifie_par          UUID REFERENCES utilisateurs(id) ON DELETE SET NULL,
-  verifie_at           TIMESTAMPTZ,
-  motif_rejet          TEXT,
   UNIQUE(utilisateur_id)
 );
-
--- Pièces justificatives soumises par un secouriste pour sa certification
-CREATE TABLE documents_secouriste (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  secouriste_id   UUID NOT NULL REFERENCES secouristes(id) ON DELETE CASCADE,
-  type_document   type_document_enum NOT NULL,
-  nom_fichier     VARCHAR(255) NOT NULL,   -- nom stocké sur disque (unique)
-  nom_original    VARCHAR(255),            -- nom d'origine fourni par l'utilisateur
-  mime_type       VARCHAR(100),
-  taille_octets   INTEGER,
-  chemin          TEXT NOT NULL,           -- chemin dans le volume de stockage
-  uploaded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX idx_documents_secouriste ON documents_secouriste (secouriste_id);
 
 -- Table organisations (maisons mères : hôpitaux, casernes…). Le compte de connexion
 -- vit dans utilisateurs (role='organisation') ; ce profil porte les attributs métier.

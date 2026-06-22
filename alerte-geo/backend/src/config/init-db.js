@@ -72,11 +72,9 @@ async function initDatabase() {
           // Secouriste de démo : rattaché à l'hôpital de démo, en service (Lubumbashi).
           await t.none(
             `INSERT INTO secouristes
-               (utilisateur_id, organisation_id, statut, position, derniere_maj_pos,
-                type_secouriste, statut_verification, verifie_at)
+               (utilisateur_id, organisation_id, statut, position, derniere_maj_pos)
              VALUES ($1, $2, 'en_service',
-                ST_SetSRID(ST_MakePoint(27.4794, -11.6647), 4326), NOW(),
-                'etatique', 'verifie', NOW())`,
+                ST_SetSRID(ST_MakePoint(27.4794, -11.6647), 4326), NOW())`,
             [u.id, demoOrgId]
           )
         }

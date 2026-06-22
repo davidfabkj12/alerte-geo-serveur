@@ -15,20 +15,9 @@ function assurerDossier(dir) {
 
 // Répertoire de stockage des pièces (monté sur un volume Docker en prod/dev).
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, '../../uploads')
-const DOC_DIR    = path.join(UPLOAD_DIR, 'secouristes')
-assurerDossier(DOC_DIR)
 
 const MIME_AUTORISES = ['application/pdf', 'image/jpeg', 'image/png']
 const TAILLE_MAX = 5 * 1024 * 1024 // 5 Mo
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, DOC_DIR),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase()
-    // Nom unique : <secouriste>_<timestamp><ext>
-    cb(null, `${req.secouriste.id}_${Date.now()}${ext}`)
-  }
-})
 
 function fileFilter(req, file, cb) {
   if (MIME_AUTORISES.includes(file.mimetype)) return cb(null, true)
@@ -36,8 +25,6 @@ function fileFilter(req, file, cb) {
   err.status = 400
   cb(err, false)
 }
-
-const upload = multer({ storage, fileFilter, limits: { fileSize: TAILLE_MAX } })
 
 // Pièces justificatives des organisations (licence / agrément), mêmes contraintes.
 const DOC_DIR_ORG = path.join(UPLOAD_DIR, 'organisations')
@@ -76,7 +63,7 @@ function fileFilterPdf(req, file, cb) {
 const uploadRapport = multer({ storage: storageRapport, fileFilter: fileFilterPdf, limits: { fileSize: TAILLE_MAX } })
 
 module.exports = {
-  upload, uploadOrganisation, uploadRapport,
-  UPLOAD_DIR, DOC_DIR, DOC_DIR_ORG, DOC_DIR_RAPPORT,
+  uploadOrganisation, uploadRapport,
+  UPLOAD_DIR, DOC_DIR_ORG, DOC_DIR_RAPPORT,
   MIME_AUTORISES, TAILLE_MAX
 }
