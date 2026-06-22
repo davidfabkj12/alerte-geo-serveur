@@ -58,7 +58,7 @@ app.get(['/', '/api'], (req, res) => {
   res.json({
     success: true,
     service: 'alerte-geo-backend',
-    message: 'API Alerte Géo — voir /health pour l\'état des dépendances.',
+    message: 'API Lushisure — voir /health pour l\'état des dépendances.',
     endpoints: ['/api/auth', '/api/alertes', '/api/secouristes',
                 '/api/organisations', '/api/proches', '/api/spatial', '/api/utilisateurs']
   })
