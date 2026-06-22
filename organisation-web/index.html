@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Alerte Géo · Portail Organisation</title>
+<title>Lushisure · Portail Organisation</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #F8F9FA; color: #2C3E50; }
@@ -115,7 +115,7 @@
 <!-- ───────── AUTH ───────── -->
 <div id="auth-screen">
   <div class="auth-brand">
-    <div class="brand-top"><div class="brand-badge">AG</div><div class="brand-name">Alerte Géo</div></div>
+    <div class="brand-top"><div class="brand-badge">LS</div><div class="brand-name">Lushisure</div></div>
     <div class="brand-hero">
       <h2>Portail des organisations</h2>
       <p class="lead">Gérez les secouristes de votre structure (hôpital, caserne…). Le système génère leurs identifiants ; vos agents interviennent dès que votre organisation est validée.</p>
@@ -163,8 +163,8 @@
 <!-- ───────── APP ───────── -->
 <div id="app" class="hidden">
   <div class="sidebar">
-    <div class="sidebar-logo"><div class="logo-row"><div class="logo-badge">AG</div>
-      <div><div class="logo-title">Alerte Géo</div><div class="logo-sub">Portail Organisation</div></div></div></div>
+    <div class="sidebar-logo"><div class="logo-row"><div class="logo-badge">LS</div>
+      <div><div class="logo-title">Lushisure</div><div class="logo-sub">Portail Organisation</div></div></div></div>
     <div class="nav">
       <div class="nav-item active" data-view="secouristes" onclick="switchView('secouristes')">Mes secouristes</div>
       <div class="nav-item" data-view="organisation" onclick="switchView('organisation')">Mon organisation</div>
@@ -241,6 +241,45 @@
     <div class="pwd-box" id="pwd-value">-</div>
     <div class="modal-actions">
       <button class="btn-primary" style="margin-top:0" onclick="closeModal('pwd-overlay')">J'ai noté</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal suivi : heures de service + audit d'attribution -->
+<div class="overlay hidden" id="suivi-overlay">
+  <div class="modal" style="max-width:620px">
+    <h3 id="suivi-title">Suivi du secouriste</h3>
+
+    <div class="page-head" style="margin:0 0 10px"><div class="page-title" style="font-size:15px">Heures de service</div></div>
+    <div class="card" style="margin-bottom:8px"><table>
+      <thead><tr><th>Jour</th><th>Début</th><th>Fin</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody id="horaires-tbody"></tbody>
+    </table><div class="empty hidden" id="horaires-empty">Aucun créneau déclaré.</div></div>
+    <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:18px">
+      <div class="form-group" style="margin:0"><label>Jour</label>
+        <select id="h-jour">
+          <option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option>
+          <option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option>
+          <option value="0">Dimanche</option>
+        </select>
+      </div>
+      <div class="form-group" style="margin:0"><label>Début</label><input id="h-debut" type="time" value="08:00"></div>
+      <div class="form-group" style="margin:0"><label>Fin</label><input id="h-fin" type="time" value="18:00"></div>
+      <button class="act" onclick="ajouterHoraire()">+ Ajouter</button>
+    </div>
+    <div class="msg-error" id="horaires-error"></div>
+
+    <div class="page-head" style="margin:8px 0 10px"><div class="page-title" style="font-size:15px">Historique d'attribution</div></div>
+    <div class="card" style="max-height:240px; overflow-y:auto">
+      <table>
+        <thead><tr><th>Alerte</th><th>Statut</th><th>Distance</th><th>Proposée le</th></tr></thead>
+        <tbody id="tentatives-tbody"></tbody>
+      </table>
+      <div class="empty hidden" id="tentatives-empty">Aucune proposition reçue pour le moment.</div>
+    </div>
+
+    <div class="modal-actions" style="margin-top:18px">
+      <button class="btn-ghost" onclick="closeModal('suivi-overlay')">Fermer</button>
     </div>
   </div>
 </div>
@@ -353,6 +392,7 @@ async function loadSecouristes() {
         <td><span class="badge ${s.actif?'b-actif':'b-inactif'}">${s.actif?'Actif':'Désactivé'}</span></td>
         <td>${esc(s.statut)}</td>
         <td style="text-align:right; white-space:nowrap">
+          <span class="act" onclick="openSuiviModal('${s.id}', '${esc(s.prenom)} ${esc(s.nom)}')">Suivi</span>
           <span class="act" onclick="toggleActif('${s.id}', ${!s.actif})">${s.actif?'Désactiver':'Activer'}</span>
           <span class="act" onclick="resetMdp('${s.id}')">Réinit. mdp</span>
           <span class="act danger" onclick="removeSecouriste('${s.id}', '${esc(s.prenom)} ${esc(s.nom)}')">Supprimer</span>
@@ -459,6 +499,70 @@ async function loadOrganisation() {
       <div class="info-item"><div class="k">Téléphone</div><div class="v">${esc(o.telephone||'-')}</div></div>
       <div class="info-item"><div class="k">Adresse</div><div class="v">${esc(o.adresse||'-')}</div></div>`;
   } catch (e) { alert(e.message); }
+}
+
+// ── suivi : heures de service + audit d'attribution ──
+const JOURS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
+const STATUT_TENTATIVE_LABEL = { proposee:'En attente', acceptee:'Acceptée', declinee:'Déclinée', expiree:'Expirée' };
+let suiviSecouristeId = null;
+
+function openSuiviModal(id, nom) {
+  suiviSecouristeId = id;
+  document.getElementById('suivi-title').textContent = `Suivi - ${nom}`;
+  document.getElementById('horaires-error').textContent = '';
+  document.getElementById('suivi-overlay').classList.remove('hidden');
+  loadHoraires();
+  loadTentatives();
+}
+
+async function loadHoraires() {
+  try {
+    const list = await api(`/organisations/secouristes/${suiviSecouristeId}/horaires`);
+    const tbody = document.getElementById('horaires-tbody');
+    document.getElementById('horaires-empty').classList.toggle('hidden', list.length > 0);
+    tbody.innerHTML = list.map(h => `
+      <tr>
+        <td>${JOURS[h.jour_semaine]}</td>
+        <td>${h.heure_debut.slice(0,5)}</td>
+        <td>${h.heure_fin.slice(0,5)}</td>
+        <td style="text-align:right"><span class="act danger" onclick="supprimerHoraire('${h.id}')">Retirer</span></td>
+      </tr>`).join('');
+  } catch (e) { document.getElementById('horaires-error').textContent = e.message; }
+}
+
+async function ajouterHoraire() {
+  const err = document.getElementById('horaires-error'); err.textContent = '';
+  const body = {
+    jour_semaine: parseInt(document.getElementById('h-jour').value, 10),
+    heure_debut: document.getElementById('h-debut').value,
+    heure_fin: document.getElementById('h-fin').value
+  };
+  try {
+    await api(`/organisations/secouristes/${suiviSecouristeId}/horaires`, { method:'POST', body:JSON.stringify(body) });
+    loadHoraires();
+  } catch (e) { err.textContent = e.message; }
+}
+
+async function supprimerHoraire(horaireId) {
+  try {
+    await api(`/organisations/secouristes/${suiviSecouristeId}/horaires/${horaireId}`, { method:'DELETE' });
+    loadHoraires();
+  } catch (e) { alert(e.message); }
+}
+
+async function loadTentatives() {
+  try {
+    const list = await api(`/organisations/secouristes/${suiviSecouristeId}/tentatives`);
+    const tbody = document.getElementById('tentatives-tbody');
+    document.getElementById('tentatives-empty').classList.toggle('hidden', list.length > 0);
+    tbody.innerHTML = list.map(t => `
+      <tr>
+        <td>${esc(t.type_incident)}</td>
+        <td><span class="badge ${t.statut === 'acceptee' ? 'b-actif' : t.statut === 'declinee' ? 'b-rejete' : 'b-attente'}">${STATUT_TENTATIVE_LABEL[t.statut] || t.statut}</span></td>
+        <td>${t.distance_metres != null ? Math.round(t.distance_metres) + ' m' : '-'}</td>
+        <td>${new Date(t.created_at).toLocaleString('fr-FR')}</td>
+      </tr>`).join('');
+  } catch (e) { /* silencieux - l'historique n'est pas bloquant pour le reste de la modale */ }
 }
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }

@@ -13,6 +13,8 @@ CREATE TYPE type_notif_enum     AS ENUM ('alerte_nouvelle', 'prise_en_charge', '
 CREATE TYPE type_secouriste_enum     AS ENUM ('etatique', 'prive');
 CREATE TYPE statut_verif_enum        AS ENUM ('en_attente', 'verifie', 'rejete');
 CREATE TYPE type_document_enum       AS ENUM ('piece_identite', 'certificat_secourisme', 'licence', 'agrement', 'autre');
+-- Audit d'attribution : statut d'une proposition d'alerte faite à un secouriste
+CREATE TYPE statut_tentative_enum    AS ENUM ('proposee', 'acceptee', 'declinee', 'expiree');
 
 -- Table utilisateurs
 CREATE TABLE utilisateurs (
@@ -109,6 +111,20 @@ ALTER TABLE secouristes
   ADD COLUMN organisation_id UUID NOT NULL REFERENCES organisations(id) ON DELETE CASCADE;
 CREATE INDEX idx_secouristes_organisation ON secouristes (organisation_id);
 
+-- Heures de service d'un secouriste, gérées par son organisation (créneaux
+-- récurrents par jour de la semaine). Sert de référentiel pour l'audit ; ne
+-- bascule pas automatiquement secouristes.statut (pas d'ordonnanceur de tâches
+-- dans ce backend).
+CREATE TABLE horaires_service (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  secouriste_id   UUID NOT NULL REFERENCES secouristes(id) ON DELETE CASCADE,
+  jour_semaine    SMALLINT NOT NULL CHECK (jour_semaine BETWEEN 0 AND 6), -- 0=dimanche
+  heure_debut     TIME NOT NULL,
+  heure_fin       TIME NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_horaires_secouriste ON horaires_service (secouriste_id);
+
 -- Table alertes
 CREATE TABLE alertes (
   id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -127,8 +143,31 @@ CREATE TABLE alertes (
   -- compte-rendu libre et/ou PDF joint.
   rapport_texte     TEXT,
   rapport_fichier   VARCHAR(255),
-  rapport_at        TIMESTAMPTZ
+  rapport_at        TIMESTAMPTZ,
+  -- Posée quand l'alerte est rattachée à l'intervention d'une autre alerte
+  -- (même type d'incident, même zone géographique : plusieurs citoyens
+  -- signalent le même événement). Un seul secouriste sert tout le groupe.
+  alerte_liee_id    UUID REFERENCES alertes(id)
 );
+CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
+
+-- Audit d'attribution : chaque proposition faite à un secouriste pour une
+-- alerte (acceptée, déclinée ou expirée), avec sa distance et sa position au
+-- moment de la proposition. Permet à l'organisation de voir pourquoi un
+-- secouriste a ou n'a pas pris en charge une alerte.
+CREATE TABLE tentatives_attribution (
+  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  alerte_id       UUID NOT NULL REFERENCES alertes(id) ON DELETE CASCADE,
+  secouriste_id   UUID NOT NULL REFERENCES secouristes(id) ON DELETE CASCADE,
+  statut          statut_tentative_enum NOT NULL DEFAULT 'proposee',
+  distance_metres INTEGER,
+  latitude        DOUBLE PRECISION,
+  longitude       DOUBLE PRECISION,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  decided_at      TIMESTAMPTZ
+);
+CREATE INDEX idx_tentatives_alerte      ON tentatives_attribution (alerte_id);
+CREATE INDEX idx_tentatives_secouriste  ON tentatives_attribution (secouriste_id);
 
 -- Table proches
 CREATE TABLE proches (

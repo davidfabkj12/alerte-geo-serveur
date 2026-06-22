@@ -7,12 +7,18 @@ const { haversine } = require('../utils/haversine')
 // comparaison dans le mémoire. Voir docs/ et load-tests/.
 const STRATEGIE = process.env.STRATEGIE_RECHERCHE || 'node'
 
+// Rayon (mètres) à l'intérieur duquel deux alertes du même type sont considérées
+// comme le même événement (plusieurs citoyens signalant le même incident) : la
+// seconde est rattachée au secouriste déjà en intervention sur la première plutôt
+// que de déclencher un second dispatch.
+const RAYON_DOUBLON_M = parseInt(process.env.RAYON_DOUBLON_M || '150', 10)
+
 /**
  * [Stratégie « node »] Trouve le secouriste disponible le plus proche.
  * Charge TOUS les secouristes en service puis calcule la distance Haversine
  * côté application. Simple, mais en O(n) : ne passe pas à l'échelle.
  */
-async function trouverSecouristePlusProche(latitude, longitude, typeIncident) {
+async function trouverSecouristePlusProche(latitude, longitude, typeIncident, excludeIds = []) {
   const secouristes = await db.manyOrNone(`
     SELECT
       s.id,
@@ -33,7 +39,8 @@ async function trouverSecouristePlusProche(latitude, longitude, typeIncident) {
       AND o.statut_verification = 'verifie'
       AND uo.actif = TRUE
       AND $1::type_incident_enum = ANY(o.domaines)
-  `, [typeIncident])
+      AND s.id <> ALL($2::uuid[])
+  `, [typeIncident, excludeIds])
 
   if (!secouristes || secouristes.length === 0) return null
 
@@ -62,7 +69,7 @@ async function trouverSecouristePlusProche(latitude, longitude, typeIncident) {
  * Ne renvoie qu'une seule ligne — coût quasi constant quel que soit le nombre
  * de secouristes. Distance réelle calculée en géographie (mètres).
  */
-async function trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncident) {
+async function trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncident, excludeIds = []) {
   const point = `ST_SetSRID(ST_MakePoint($2, $1), 4326)`
   return db.oneOrNone(`
     SELECT
@@ -88,18 +95,45 @@ async function trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncide
       AND o.statut_verification = 'verifie'
       AND uo.actif = TRUE
       AND $3::type_incident_enum = ANY(o.domaines)
+      AND s.id <> ALL($4::uuid[])
     ORDER BY s.position <-> ${point}
     LIMIT 1
-  `, [latitude, longitude, typeIncident])
+  `, [latitude, longitude, typeIncident, excludeIds])
 }
 
 /**
  * Sélectionne la stratégie de recherche selon STRATEGIE_RECHERCHE.
  */
-function trouverSecouriste(latitude, longitude, typeIncident) {
+function trouverSecouriste(latitude, longitude, typeIncident, excludeIds = []) {
   return STRATEGIE === 'sql'
-    ? trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncident)
-    : trouverSecouristePlusProche(latitude, longitude, typeIncident)
+    ? trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncident, excludeIds)
+    : trouverSecouristePlusProche(latitude, longitude, typeIncident, excludeIds)
+}
+
+/**
+ * Cherche une alerte active du même type, dans un rayon de [RAYON_DOUBLON_M],
+ * déjà prise en charge par un secouriste actuellement en intervention. Sert à
+ * détecter le cas où plusieurs citoyens signalent le même événement : on
+ * rattache la nouvelle alerte à l'intervention existante plutôt que de
+ * dispatcher un second secouriste.
+ */
+async function trouverAlerteDoublon(latitude, longitude, typeIncident) {
+  return db.oneOrNone(`
+    SELECT a.id, a.secouriste_id, s.utilisateur_id, u.nom, u.prenom
+    FROM alertes a
+    JOIN secouristes s  ON s.id = a.secouriste_id
+    JOIN utilisateurs u ON u.id = s.utilisateur_id
+    WHERE a.statut NOT IN ('cloture', 'annulee')
+      AND a.type_incident = $3::type_incident_enum
+      AND s.statut = 'en_intervention'
+      AND ST_DWithin(
+        a.localisation::geography,
+        ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
+        $4
+      )
+    ORDER BY a.created_at ASC
+    LIMIT 1
+  `, [latitude, longitude, typeIncident, RAYON_DOUBLON_M])
 }
 
 /**
@@ -152,53 +186,88 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
       latitude, longitude, description, created_at
   `, [citoyen.id, typeIncident, latitude, longitude, description || null])
 
-  // Chercher le secouriste le plus proche (stratégie configurable)
-  const secouriste = await trouverSecouriste(latitude, longitude, typeIncident)
+  // Doublon géographique : un secouriste est-il déjà en intervention sur une
+  // alerte active du même type, à proximité (RAYON_DOUBLON_M) ? Cas typique :
+  // plusieurs citoyens signalent le même événement. On rattache alors la
+  // nouvelle alerte à cette intervention au lieu de dispatcher un 2e secouriste.
+  const doublon = await trouverAlerteDoublon(latitude, longitude, typeIncident)
 
-  // Publication MQTT vers le secouriste (QoS 2 — critique)
-  const payloadAlerte = {
-    id:            alerte.id,
-    type_incident: alerte.type_incident,
-    latitude:      alerte.latitude,
-    longitude:     alerte.longitude,
-    description:   alerte.description,
-    created_at:    alerte.created_at,
-    secouriste_id: secouriste?.id || null,
-    distance_m:    secouriste?.distance_metres || null
-  }
-
-  if (secouriste) {
-    // Assigner le secouriste DÈS le dispatch (et non seulement à la prise en charge) :
-    // l'alerte apparaît ainsi immédiatement dans « mes-alertes » du secouriste, donc
-    // accessible depuis sa liste sans dépendre de la notification temps réel.
-    await db.none('UPDATE alertes SET secouriste_id = $1 WHERE id = $2', [secouriste.id, alerte.id])
-
-    publish(
-      `alertes/nouvelle/${alerte.id}`,
-      payloadAlerte,
-      { qos: 2 }
+  let secouriste = null
+  if (doublon) {
+    await db.none(
+      'UPDATE alertes SET secouriste_id = $1, alerte_liee_id = $2 WHERE id = $3',
+      [doublon.secouriste_id, doublon.id, alerte.id]
     )
-    // Notification ciblée au secouriste le plus proche : son app reçoit en temps réel
-    // « nouvelle intervention » sur son topic personnel (QoS 1).
-    publish(
-      `notifications/secouriste/${secouriste.utilisateur_id}`,
-      {
-        type:          'nouvelle_alerte',
-        alerte_id:     alerte.id,
-        type_incident: alerte.type_incident,
-        latitude:      alerte.latitude,
-        longitude:     alerte.longitude,
-        description:   alerte.description,
-        distance_m:    secouriste.distance_metres,
-        timestamp:     new Date().toISOString()
-      },
-      { qos: 1 }
-    )
-    console.log(`Alerte publiée → secouriste ${secouriste.prenom} ${secouriste.nom} (${secouriste.distance_metres}m)`)
+    secouriste = { id: doublon.secouriste_id, nom: doublon.nom, prenom: doublon.prenom, distance_metres: null }
+
+    publish(`alertes/nouvelle/${alerte.id}`, {
+      id: alerte.id, type_incident: alerte.type_incident,
+      latitude: alerte.latitude, longitude: alerte.longitude,
+      description: alerte.description, created_at: alerte.created_at,
+      secouriste_id: doublon.secouriste_id, alerte_liee_id: doublon.id
+    }, { qos: 2 })
+
+    publish(`notifications/secouriste/${doublon.utilisateur_id}`, {
+      type:          'alerte_liee',
+      alerte_id:     alerte.id,
+      alerte_principale_id: doublon.id,
+      type_incident: alerte.type_incident,
+      latitude:      alerte.latitude,
+      longitude:     alerte.longitude,
+      description:   alerte.description,
+      timestamp:     new Date().toISOString()
+    }, { qos: 1 })
+
+    console.log(`Alerte ${alerte.id} rattachée à l'intervention ${doublon.id} (doublon géo)`)
   } else {
-    // Publier sur topic général si aucun secouriste dispo
-    publish('alertes/generale', payloadAlerte, { qos: 2 })
-    console.warn('Aucun secouriste disponible — alerte sur topic général')
+    // Chercher le secouriste le plus proche (stratégie configurable) et lui
+    // PROPOSER l'alerte (il doit accepter/décliner via /repondre) — on ne lui
+    // assigne plus directement, pour garder un audit des refus.
+    const candidat = await trouverSecouriste(latitude, longitude, typeIncident)
+
+    const payloadAlerte = {
+      id:            alerte.id,
+      type_incident: alerte.type_incident,
+      latitude:      alerte.latitude,
+      longitude:     alerte.longitude,
+      description:   alerte.description,
+      created_at:    alerte.created_at,
+      secouriste_id: candidat?.id || null,
+      distance_m:    candidat?.distance_metres || null
+    }
+
+    if (candidat) {
+      secouriste = candidat
+      await db.none(`
+        INSERT INTO tentatives_attribution
+          (alerte_id, secouriste_id, distance_metres, latitude, longitude)
+        VALUES ($1, $2, $3, $4, $5)
+      `, [alerte.id, candidat.id, candidat.distance_metres, candidat.latitude, candidat.longitude])
+
+      publish(`alertes/nouvelle/${alerte.id}`, payloadAlerte, { qos: 2 })
+      // Notification ciblée au secouriste le plus proche : son app reçoit en temps réel
+      // « proposition d'intervention » sur son topic personnel (QoS 1). Il doit
+      // répondre via PATCH /api/alertes/:id/repondre.
+      publish(
+        `notifications/secouriste/${candidat.utilisateur_id}`,
+        {
+          type:          'nouvelle_alerte',
+          alerte_id:     alerte.id,
+          type_incident: alerte.type_incident,
+          latitude:      alerte.latitude,
+          longitude:     alerte.longitude,
+          description:   alerte.description,
+          distance_m:    candidat.distance_metres,
+          timestamp:     new Date().toISOString()
+        },
+        { qos: 1 }
+      )
+      console.log(`Alerte proposée → secouriste ${candidat.prenom} ${candidat.nom} (${candidat.distance_metres}m)`)
+    } else {
+      // Publier sur topic général si aucun secouriste dispo
+      publish('alertes/generale', payloadAlerte, { qos: 2 })
+      console.warn('Aucun secouriste disponible — alerte sur topic général')
+    }
   }
 
   // Notifier les proches du citoyen (QoS 2)
@@ -286,7 +355,10 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
     throw err
   }
 
-  // Lier le secouriste si premier statut en_cours
+  // Lier le secouriste si premier statut en_cours (compat : un secouriste peut
+  // démarrer directement via ce statut sans passer par /repondre, ex. cas du
+  // doublon géo où il est déjà rattaché, ou flux historique).
+  let secouristeBoundId = alerte.secouriste_id
   if (statut === 'en_cours' && secouristeUserId) {
     const sec = await db.oneOrNone(
       'SELECT id FROM secouristes WHERE utilisateur_id = $1',
@@ -297,6 +369,7 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
         'UPDATE alertes SET secouriste_id = $1 WHERE id = $2',
         [sec.id, alerteId]
       )
+      secouristeBoundId = sec.id
     }
   }
 
@@ -314,6 +387,33 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
     updates.cloture_at         || null,
     alerteId
   ])
+
+  // Le secouriste devient indisponible pour un nouveau dispatch tant qu'il
+  // n'a pas clôturé/annulé son intervention courante (corrige le bug où un
+  // secouriste « en_service » pouvait être réattribué à une autre alerte).
+  if (statut === 'en_cours' && secouristeBoundId) {
+    await db.none(
+      `UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`,
+      [secouristeBoundId]
+    )
+  }
+
+  // À la clôture/annulation, libérer le secouriste — sauf s'il a encore une
+  // autre alerte active à charge (cas des alertes rattachées en doublon géo).
+  if (['cloture', 'annulee'].includes(statut) && secouristeBoundId) {
+    await db.none(`
+      UPDATE secouristes
+      SET statut = 'en_service'
+      WHERE id = $1
+        AND statut = 'en_intervention'
+        AND NOT EXISTS (
+          SELECT 1 FROM alertes a2
+          WHERE a2.secouriste_id = $1
+            AND a2.id <> $2
+            AND a2.statut NOT IN ('cloture', 'annulee')
+        )
+    `, [secouristeBoundId, alerteId])
+  }
 
   // Pour les statuts « pris en charge », joindre le secouriste assigné + sa position
   // afin que l'app citoyen puisse l'afficher/suivre sur la carte (et s'abonner à son
@@ -384,6 +484,108 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
   }
 
   return alerteMaj
+}
+
+/**
+ * Le secouriste proposé répond à une alerte : 'accepter' le prend en charge
+ * (passe en_intervention, lui assigne l'alerte) ; 'decliner' trace le refus
+ * dans l'audit (avec sa distance/position au moment de la proposition) et
+ * relance le dispatch vers le prochain candidat, en excluant tous les
+ * secouristes déjà sollicités pour cette alerte.
+ */
+async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
+  if (!['accepter', 'decliner'].includes(decision)) {
+    const err = new Error(`Décision invalide : ${decision}`)
+    err.status = 400
+    throw err
+  }
+
+  const sec = await db.oneOrNone(
+    'SELECT id, utilisateur_id FROM secouristes WHERE utilisateur_id = $1',
+    [secouristeUserId]
+  )
+  if (!sec) {
+    const err = new Error('Profil secouriste introuvable')
+    err.status = 404
+    throw err
+  }
+
+  const alerte = await db.oneOrNone(
+    'SELECT id, type_incident, latitude, longitude FROM alertes WHERE id = $1',
+    [alerteId]
+  )
+  if (!alerte) {
+    const err = new Error('Alerte introuvable')
+    err.status = 404
+    throw err
+  }
+
+  const tentative = await db.oneOrNone(`
+    SELECT id FROM tentatives_attribution
+    WHERE alerte_id = $1 AND secouriste_id = $2 AND statut = 'proposee'
+    ORDER BY created_at DESC LIMIT 1
+  `, [alerteId, sec.id])
+  if (!tentative) {
+    const err = new Error('Aucune proposition en attente pour ce secouriste sur cette alerte')
+    err.status = 409
+    throw err
+  }
+
+  if (decision === 'accepter') {
+    await db.none(
+      `UPDATE tentatives_attribution SET statut = 'acceptee', decided_at = NOW() WHERE id = $1`,
+      [tentative.id]
+    )
+    await db.none('UPDATE alertes SET secouriste_id = $1 WHERE id = $2', [sec.id, alerteId])
+    await db.none(`UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`, [sec.id])
+    return { statut: 'acceptee' }
+  }
+
+  // decliner — relancer vers le prochain candidat, en excluant tous ceux déjà sollicités
+  await db.none(
+    `UPDATE tentatives_attribution SET statut = 'declinee', decided_at = NOW() WHERE id = $1`,
+    [tentative.id]
+  )
+
+  const sollicites = await db.manyOrNone(
+    'SELECT DISTINCT secouriste_id FROM tentatives_attribution WHERE alerte_id = $1',
+    [alerteId]
+  )
+  const excludeIds = sollicites.map(s => s.secouriste_id)
+
+  const suivant = await trouverSecouriste(alerte.latitude, alerte.longitude, alerte.type_incident, excludeIds)
+
+  if (suivant) {
+    await db.none(`
+      INSERT INTO tentatives_attribution
+        (alerte_id, secouriste_id, distance_metres, latitude, longitude)
+      VALUES ($1, $2, $3, $4, $5)
+    `, [alerteId, suivant.id, suivant.distance_metres, suivant.latitude, suivant.longitude])
+
+    publish(`alertes/nouvelle/${alerteId}`, {
+      id: alerteId, type_incident: alerte.type_incident,
+      latitude: alerte.latitude, longitude: alerte.longitude,
+      secouriste_id: suivant.id, distance_m: suivant.distance_metres
+    }, { qos: 2 })
+
+    publish(`notifications/secouriste/${suivant.utilisateur_id}`, {
+      type:          'nouvelle_alerte',
+      alerte_id:     alerteId,
+      type_incident: alerte.type_incident,
+      latitude:      alerte.latitude,
+      longitude:     alerte.longitude,
+      distance_m:    suivant.distance_metres,
+      timestamp:     new Date().toISOString()
+    }, { qos: 1 })
+  } else {
+    publish('alertes/generale', {
+      id: alerteId, type_incident: alerte.type_incident,
+      latitude: alerte.latitude, longitude: alerte.longitude,
+      secouriste_id: null
+    }, { qos: 2 })
+  }
+
+  return { statut: 'declinee', secouriste_suivant_id: suivant?.id || null }
 }
 
 /**
@@ -498,10 +700,12 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
 module.exports = {
   creerAlerte,
   mettreAJourStatut,
+  repondreAttribution,
   annulerParCitoyen,
   listerAlertes,
   getAlerteById,
   trouverSecouristePlusProche,
   trouverSecouristePlusProcheIndexe,
-  trouverSecouriste
+  trouverSecouriste,
+  trouverAlerteDoublon
 }

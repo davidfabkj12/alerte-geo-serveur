@@ -261,6 +261,96 @@ router.post(
   }
 )
 
+// ── Heures de service + audit d'attribution d'un secouriste ──────────────────
+
+// GET /api/organisations/secouristes/:id/horaires
+router.get(
+  '/secouristes/:id/horaires',
+  orgGuard,
+  [param('id').isUUID().withMessage('ID invalide')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const data = await organisationService.listerHoraires({
+        organisationId: req.organisation.id,
+        secouristeId:   req.params.id
+      })
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// POST /api/organisations/secouristes/:id/horaires — { jour_semaine, heure_debut, heure_fin }
+router.post(
+  '/secouristes/:id/horaires',
+  orgGuard,
+  [
+    param('id').isUUID().withMessage('ID invalide'),
+    body('jour_semaine').isInt({ min: 0, max: 6 }).withMessage('Jour de la semaine invalide (0-6)'),
+    body('heure_debut').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Heure de début invalide (HH:MM)'),
+    body('heure_fin').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Heure de fin invalide (HH:MM)')
+  ],
+  validate,
+  async (req, res, next) => {
+    try {
+      const data = await organisationService.ajouterHoraire({
+        organisationId: req.organisation.id,
+        secouristeId:   req.params.id,
+        jourSemaine:    req.body.jour_semaine,
+        heureDebut:     req.body.heure_debut,
+        heureFin:       req.body.heure_fin
+      })
+      res.status(201).json({ success: true, message: 'Créneau ajouté', data })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// DELETE /api/organisations/secouristes/:id/horaires/:horaireId
+router.delete(
+  '/secouristes/:id/horaires/:horaireId',
+  orgGuard,
+  [
+    param('id').isUUID().withMessage('ID invalide'),
+    param('horaireId').isUUID().withMessage('ID créneau invalide')
+  ],
+  validate,
+  async (req, res, next) => {
+    try {
+      const data = await organisationService.supprimerHoraire({
+        organisationId: req.organisation.id,
+        secouristeId:   req.params.id,
+        horaireId:      req.params.horaireId
+      })
+      res.json({ success: true, message: 'Créneau supprimé', data })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// GET /api/organisations/secouristes/:id/tentatives — audit des propositions reçues
+router.get(
+  '/secouristes/:id/tentatives',
+  orgGuard,
+  [param('id').isUUID().withMessage('ID invalide')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const data = await organisationService.listerTentatives({
+        organisationId: req.organisation.id,
+        secouristeId:   req.params.id
+      })
+      res.json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
 // ── Revue des pièces par l'admin ──────────────────────────────────────────────
 
 // GET /api/organisations/documents/:docId/fichier — télécharger une pièce (admin)

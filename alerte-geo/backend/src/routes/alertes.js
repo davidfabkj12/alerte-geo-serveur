@@ -190,6 +190,31 @@ router.patch(
   }
 )
 
+// PATCH /api/alertes/:id/repondre — le secouriste proposé accepte ou décline
+router.patch(
+  '/:id/repondre',
+  authenticate,
+  authorize('secouriste'),
+  bloquerSecouristeNonVerifie,
+  [
+    param('id').isUUID().withMessage('ID alerte invalide'),
+    body('decision').isIn(['accepter', 'decliner']).withMessage('Décision invalide')
+  ],
+  validate,
+  async (req, res, next) => {
+    try {
+      const result = await alerteService.repondreAttribution({
+        alerteId:         req.params.id,
+        secouristeUserId: req.user.id,
+        decision:         req.body.decision
+      })
+      res.json({ success: true, message: `Proposition ${result.statut}`, data: result })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
 // PATCH /api/alertes/:id/annuler — le citoyen annule sa propre alerte
 router.patch(
   '/:id/annuler',

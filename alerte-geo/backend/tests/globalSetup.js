@@ -33,6 +33,8 @@ module.exports = async function() {
       DROP TABLE IF EXISTS notifications          CASCADE;
       DROP TABLE IF EXISTS historique_incidents   CASCADE;
       DROP TABLE IF EXISTS proches                CASCADE;
+      DROP TABLE IF EXISTS tentatives_attribution CASCADE;
+      DROP TABLE IF EXISTS horaires_service       CASCADE;
       DROP TABLE IF EXISTS alertes                CASCADE;
       DROP TABLE IF EXISTS documents_organisation CASCADE;
       DROP TABLE IF EXISTS organisations          CASCADE;
@@ -48,6 +50,7 @@ module.exports = async function() {
       DROP TYPE  IF EXISTS type_secouriste_enum   CASCADE;
       DROP TYPE  IF EXISTS statut_verif_enum      CASCADE;
       DROP TYPE  IF EXISTS type_document_enum     CASCADE;
+      DROP TYPE  IF EXISTS statut_tentative_enum  CASCADE;
     `)
 
     // Appliquer le schéma

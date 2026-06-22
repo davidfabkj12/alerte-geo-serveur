@@ -218,6 +218,65 @@ async function reinitialiserMotDePasse({ organisationId, secouristeId }) {
   return { motDePasse }
 }
 
+/** Liste les créneaux de service déclarés pour un secouriste de l'organisation. */
+async function listerHoraires({ organisationId, secouristeId }) {
+  await getSecouristeScoppe(organisationId, secouristeId)
+  return db.manyOrNone(
+    `SELECT id, jour_semaine, heure_debut, heure_fin
+     FROM horaires_service
+     WHERE secouriste_id = $1
+     ORDER BY jour_semaine, heure_debut`,
+    [secouristeId]
+  )
+}
+
+/** Ajoute un créneau de service récurrent pour un secouriste de l'organisation. */
+async function ajouterHoraire({ organisationId, secouristeId, jourSemaine, heureDebut, heureFin }) {
+  await getSecouristeScoppe(organisationId, secouristeId)
+  return db.one(
+    `INSERT INTO horaires_service (secouriste_id, jour_semaine, heure_debut, heure_fin)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, jour_semaine, heure_debut, heure_fin`,
+    [secouristeId, jourSemaine, heureDebut, heureFin]
+  )
+}
+
+/** Supprime un créneau de service d'un secouriste de l'organisation. */
+async function supprimerHoraire({ organisationId, secouristeId, horaireId }) {
+  await getSecouristeScoppe(organisationId, secouristeId)
+  const supprime = await db.oneOrNone(
+    `DELETE FROM horaires_service WHERE id = $1 AND secouriste_id = $2 RETURNING id`,
+    [horaireId, secouristeId]
+  )
+  if (!supprime) {
+    const err = new Error('Créneau introuvable')
+    err.status = 404
+    throw err
+  }
+  return supprime
+}
+
+/**
+ * Audit d'attribution d'un secouriste de l'organisation : chaque proposition
+ * reçue (acceptée, déclinée ou expirée), avec la distance/position au moment
+ * de la proposition, pour que l'organisation voie pourquoi il a ou non pris
+ * en charge une alerte.
+ */
+async function listerTentatives({ organisationId, secouristeId }) {
+  await getSecouristeScoppe(organisationId, secouristeId)
+  return db.manyOrNone(
+    `SELECT
+       t.id, t.statut, t.distance_metres, t.latitude, t.longitude,
+       t.created_at, t.decided_at,
+       a.id AS alerte_id, a.type_incident, a.statut AS alerte_statut
+     FROM tentatives_attribution t
+     JOIN alertes a ON a.id = t.alerte_id
+     WHERE t.secouriste_id = $1
+     ORDER BY t.created_at DESC`,
+    [secouristeId]
+  )
+}
+
 module.exports = {
   registerOrganisation,
   listerOrganisations,
@@ -227,5 +286,9 @@ module.exports = {
   creerSecouriste,
   majSecouriste,
   supprimerSecouriste,
-  reinitialiserMotDePasse
+  reinitialiserMotDePasse,
+  listerHoraires,
+  ajouterHoraire,
+  supprimerHoraire,
+  listerTentatives
 }

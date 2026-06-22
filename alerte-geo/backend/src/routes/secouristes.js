@@ -234,6 +234,33 @@ router.get(
   }
 )
 
+// GET /api/secouristes/mes-propositions — alertes en attente de réponse (accepter/décliner)
+router.get(
+  '/mes-propositions',
+  authenticate,
+  authorize('secouriste'),
+  async (req, res, next) => {
+    try {
+      const propositions = await db.manyOrNone(
+        `SELECT
+           t.id AS tentative_id, t.distance_metres, t.created_at AS proposee_at,
+           a.id AS alerte_id, a.type_incident, a.latitude, a.longitude, a.description
+         FROM tentatives_attribution t
+         JOIN secouristes s ON s.id = t.secouriste_id
+         JOIN alertes a     ON a.id = t.alerte_id
+         WHERE s.utilisateur_id = $1
+           AND t.statut = 'proposee'
+           AND a.statut = 'en_attente'
+         ORDER BY t.created_at DESC`,
+        [req.user.id]
+      )
+      res.json({ success: true, data: propositions })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
 // GET /api/secouristes/moi — profil du secouriste connecté (identité + organisation)
 router.get(
   '/moi',

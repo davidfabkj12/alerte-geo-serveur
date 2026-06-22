@@ -1,0 +1,226 @@
+const request = require('supertest')
+const app     = require('../../src/server')
+const { db }  = require('../../src/config/database')
+
+jest.mock('../../src/config/mqtt', () => ({
+  connect:    jest.fn(),
+  publish:    jest.fn().mockReturnValue(true),
+  getClient:  jest.fn(),
+  disconnect: jest.fn()
+}))
+
+const { creerSecouriste, creerOrganisationVerifiee } = require('../helpers/secouristeTest')
+
+const PREFIX = 'attrib.test.'
+let seq = 0
+
+async function creerCitoyen() {
+  seq++
+  const res = await request(app).post('/api/auth/register').send({
+    nom: 'Citoyen', prenom: `Test${seq}`,
+    telephone: `+24397090${1000 + seq}`,
+    email: `${PREFIX}cit${seq}@alerte.cd`,
+    password: 'MotDePasse123', role: 'citoyen'
+  })
+  return { token: res.body.data.token, id: res.body.data.user.id }
+}
+
+// Les helpers creerSecouriste/creerOrganisationVerifiee créent des comptes
+// 'org.helper.*'/'sec.helper.*' (non préfixés 'attrib.test.') : on les nettoie
+// aussi après chaque test pour éviter qu'un secouriste/org laissé par un test
+// précédent ne fausse le dispatch (plus proche/domaine) du test suivant.
+async function cleanup() {
+  const motifs = [`${PREFIX}%`, 'org.helper.%', 'sec.helper.%']
+  for (const motif of motifs) {
+    await db.none(`
+      DELETE FROM historique_incidents WHERE alerte_id IN (
+        SELECT a.id FROM alertes a
+        JOIN citoyens c ON c.id = a.citoyen_id
+        JOIN utilisateurs u ON u.id = c.utilisateur_id
+        WHERE u.email LIKE $1
+      )
+    `, [motif])
+    await db.none(`
+      DELETE FROM alertes WHERE citoyen_id IN (
+        SELECT c.id FROM citoyens c JOIN utilisateurs u ON u.id = c.utilisateur_id
+        WHERE u.email LIKE $1
+      )
+    `, [motif])
+    await db.none(`DELETE FROM citoyens     WHERE utilisateur_id IN (SELECT id FROM utilisateurs WHERE email LIKE $1)`, [motif])
+    await db.none(`DELETE FROM secouristes  WHERE utilisateur_id IN (SELECT id FROM utilisateurs WHERE email LIKE $1)`, [motif])
+    await db.none(`DELETE FROM organisations WHERE utilisateur_id IN (SELECT id FROM utilisateurs WHERE email LIKE $1)`, [motif])
+    await db.none(`DELETE FROM utilisateurs WHERE email LIKE $1`, [motif])
+  }
+}
+
+beforeAll(cleanup)
+afterEach(cleanup)
+afterAll(cleanup)
+
+// Lubumbashi — un point de référence et deux secouristes à distances différentes
+const POINT = { lat: -11.6609, lng: 27.4794 }
+const PROCHE = { lat: -11.6620, lng: 27.4800 } // ~150 m
+const LOIN   = { lat: -11.7200, lng: 27.5400 } // ~9 km
+
+describe('Attribution — proposition / acceptation / refus', () => {
+
+  test('le dispatch crée une tentative « proposee » visible via mes-propositions', async () => {
+    const citoyen    = await creerCitoyen()
+    const secouriste = await creerSecouriste({ statut: 'en_service', position: PROCHE })
+
+    const res = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng, description: 'test attribution' })
+    expect(res.statusCode).toBe(201)
+    const alerteId = res.body.data.alerte.id
+
+    const props = await request(app)
+      .get('/api/secouristes/mes-propositions')
+      .set('Authorization', `Bearer ${secouriste.token}`)
+    expect(props.statusCode).toBe(200)
+    expect(props.body.data.some(p => p.alerte_id === alerteId)).toBe(true)
+
+    const tentative = await db.oneOrNone(
+      `SELECT statut FROM tentatives_attribution WHERE alerte_id = $1`, [alerteId]
+    )
+    expect(tentative.statut).toBe('proposee')
+  })
+
+  test('décliner relance vers le secouriste suivant et trace le refus avec sa distance', async () => {
+    const citoyen = await creerCitoyen()
+    const org     = await creerOrganisationVerifiee({ domaines: ['medical'] })
+    const proche  = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+    const loin    = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: LOIN })
+
+    const res = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const alerteId = res.body.data.alerte.id
+    expect(res.body.data.secouriste.id).toBe(proche.secouristeId)
+
+    const decline = await request(app)
+      .patch(`/api/alertes/${alerteId}/repondre`)
+      .set('Authorization', `Bearer ${proche.token}`)
+      .send({ decision: 'decliner' })
+    expect(decline.statusCode).toBe(200)
+    expect(decline.body.data.secouriste_suivant_id).toBe(loin.secouristeId)
+
+    const tentatives = await db.manyOrNone(
+      `SELECT secouriste_id, statut, distance_metres FROM tentatives_attribution WHERE alerte_id = $1 ORDER BY created_at`,
+      [alerteId]
+    )
+    expect(tentatives).toHaveLength(2)
+    expect(tentatives[0].secouriste_id).toBe(proche.secouristeId)
+    expect(tentatives[0].statut).toBe('declinee')
+    expect(tentatives[0].distance_metres).toBeGreaterThan(0)
+    expect(tentatives[1].secouriste_id).toBe(loin.secouristeId)
+    expect(tentatives[1].statut).toBe('proposee')
+  })
+
+  test('décliner sans proposition en attente — 409', async () => {
+    const citoyen     = await creerCitoyen()
+    const secouriste  = await creerSecouriste({ statut: 'en_service', position: PROCHE })
+    const intrus       = await creerSecouriste({ statut: 'en_service', position: LOIN, organisationId: secouriste.organisationId })
+
+    const res = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const alerteId = res.body.data.alerte.id
+
+    const reponse = await request(app)
+      .patch(`/api/alertes/${alerteId}/repondre`)
+      .set('Authorization', `Bearer ${intrus.token}`)
+      .send({ decision: 'accepter' })
+    expect(reponse.statusCode).toBe(409)
+  })
+
+})
+
+describe('Attribution — secouriste occupé exclu, libéré à la clôture', () => {
+
+  test('un secouriste en_intervention n\'est plus proposé, puis redevient disponible après clôture', async () => {
+    const org   = await creerOrganisationVerifiee({ domaines: ['medical'] })
+    const sec   = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+
+    // 1re alerte, loin de toute autre — sec est seul candidat dispo
+    const citoyen1 = await creerCitoyen()
+    const r1 = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen1.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const alerte1 = r1.body.data.alerte.id
+    expect(r1.body.data.secouriste.id).toBe(sec.secouristeId)
+
+    await request(app)
+      .patch(`/api/alertes/${alerte1}/repondre`)
+      .set('Authorization', `Bearer ${sec.token}`)
+      .send({ decision: 'accepter' })
+
+    let statutSec = await db.one('SELECT statut FROM secouristes WHERE id = $1', [sec.secouristeId])
+    expect(statutSec.statut).toBe('en_intervention')
+
+    // 2e alerte, type/zone différents (LOIN) — sec est en_intervention, donc exclu
+    const citoyen2 = await creerCitoyen()
+    const r2 = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen2.token}`)
+      .send({ type_incident: 'medical', latitude: LOIN.lat, longitude: LOIN.lng })
+    expect(r2.body.data.secouriste).toBeNull()
+
+    // Clôture de la 1re alerte → sec redevient en_service
+    await request(app)
+      .patch(`/api/alertes/${alerte1}/statut`)
+      .set('Authorization', `Bearer ${sec.token}`)
+      .send({ statut: 'en_cours' })
+    await request(app)
+      .patch(`/api/alertes/${alerte1}/statut`)
+      .set('Authorization', `Bearer ${sec.token}`)
+      .send({ statut: 'cloture' })
+
+    statutSec = await db.one('SELECT statut FROM secouristes WHERE id = $1', [sec.secouristeId])
+    expect(statutSec.statut).toBe('en_service')
+  })
+
+})
+
+describe('Attribution — doublon géographique (même type, même zone)', () => {
+
+  test('rattache la 2e alerte à l\'intervention du secouriste déjà sur place, sans nouveau dispatch', async () => {
+    const org  = await creerOrganisationVerifiee({ domaines: ['incendie'] })
+    const sec  = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+
+    const citoyen1 = await creerCitoyen()
+    const r1 = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen1.token}`)
+      .send({ type_incident: 'incendie', latitude: POINT.lat, longitude: POINT.lng })
+    const alerte1 = r1.body.data.alerte.id
+
+    await request(app)
+      .patch(`/api/alertes/${alerte1}/repondre`)
+      .set('Authorization', `Bearer ${sec.token}`)
+      .send({ decision: 'accepter' })
+
+    // 2e citoyen, même incendie, à ~quelques mètres du premier
+    const citoyen2 = await creerCitoyen()
+    const r2 = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen2.token}`)
+      .send({ type_incident: 'incendie', latitude: POINT.lat + 0.0003, longitude: POINT.lng })
+    const alerte2 = r2.body.data.alerte.id
+
+    expect(r2.body.data.secouriste.id).toBe(sec.secouristeId)
+
+    const alerte2Row = await db.one('SELECT secouriste_id, alerte_liee_id FROM alertes WHERE id = $1', [alerte2])
+    expect(alerte2Row.secouriste_id).toBe(sec.secouristeId)
+    expect(alerte2Row.alerte_liee_id).toBe(alerte1)
+
+    // Aucune tentative créée pour la 2e alerte (pas de nouveau dispatch)
+    const tentatives2 = await db.manyOrNone('SELECT id FROM tentatives_attribution WHERE alerte_id = $1', [alerte2])
+    expect(tentatives2).toHaveLength(0)
+  })
+
+})
