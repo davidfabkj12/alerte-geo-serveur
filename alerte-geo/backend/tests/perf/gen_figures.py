@@ -34,12 +34,16 @@ retardes = [s for s, l in zip(seq, lat) if l > 4000]
 if retardes:
     ax.axvspan(min(retardes) - 0.5, max(retardes) + 0.5,
                color="#f0c000", alpha=0.18, zorder=1)
-    ax.text((min(retardes) + max(retardes)) / 2, 11000,
-            "messages emis\npendant la coupure",
-            ha="center", va="top", fontsize=8, color="#7a5c00")
+    centre = (min(retardes) + max(retardes)) / 2
+    ax.annotate(
+        "messages emis\npendant la coupure",
+        xy=(centre, 9000), xytext=(centre, 40000),
+        ha="center", va="top", fontsize=8, color="#7a5c00",
+        arrowprops=dict(arrowstyle="-", color="#7a5c00", linewidth=0.8),
+    )
 ax.set_xlabel("Numero du message (ordre d'emission)")
 ax.set_ylabel("Latence de livraison (ms, echelle log)")
-ax.set_ylim(0.8, 16000)
+ax.set_ylim(0.8, 70000)
 ax.grid(True, which="both", axis="y", linestyle=":", alpha=0.4)
 fig.tight_layout()
 fig.savefig(f"{OUT}/resultat_latence_coupure.pdf")

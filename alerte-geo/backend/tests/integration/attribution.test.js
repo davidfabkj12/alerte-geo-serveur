@@ -139,6 +139,89 @@ describe('Attribution — proposition / acceptation / refus', () => {
 
 })
 
+describe('Attribution — expiration des propositions sans réponse', () => {
+
+  const { expirerPropositions } = require('../../src/services/alerteService')
+
+  test('une proposition trop ancienne expire et l\'alerte est relancée vers le suivant', async () => {
+    const citoyen = await creerCitoyen()
+    const org     = await creerOrganisationVerifiee({ domaines: ['medical'] })
+    const proche  = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+    const loin    = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: LOIN })
+
+    const res = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const alerteId = res.body.data.alerte.id
+    expect(res.body.data.secouriste.id).toBe(proche.secouristeId)
+
+    // Vieillir artificiellement la proposition au-delà du délai d'expiration
+    await db.none(
+      `UPDATE tentatives_attribution SET created_at = NOW() - INTERVAL '10 minutes' WHERE alerte_id = $1`,
+      [alerteId]
+    )
+
+    const nb = await expirerPropositions()
+    expect(nb).toBeGreaterThanOrEqual(1)
+
+    const tentatives = await db.manyOrNone(
+      `SELECT secouriste_id, statut FROM tentatives_attribution WHERE alerte_id = $1 ORDER BY created_at`,
+      [alerteId]
+    )
+    expect(tentatives).toHaveLength(2)
+    expect(tentatives[0].secouriste_id).toBe(proche.secouristeId)
+    expect(tentatives[0].statut).toBe('expiree')
+    expect(tentatives[1].secouriste_id).toBe(loin.secouristeId)
+    expect(tentatives[1].statut).toBe('proposee')
+  })
+
+  test('une proposition récente n\'expire pas', async () => {
+    const citoyen    = await creerCitoyen()
+    const secouriste = await creerSecouriste({ statut: 'en_service', position: PROCHE })
+
+    const res = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const alerteId = res.body.data.alerte.id
+
+    await expirerPropositions()
+
+    const tentative = await db.one(
+      `SELECT statut FROM tentatives_attribution WHERE alerte_id = $1`, [alerteId]
+    )
+    expect(tentative.statut).toBe('proposee')
+  })
+
+  test('le secouriste suivant voit le nombre de refus précédents dans mes-propositions', async () => {
+    const citoyen = await creerCitoyen()
+    const org     = await creerOrganisationVerifiee({ domaines: ['medical'] })
+    const proche  = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+    const loin    = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: LOIN })
+
+    const res = await request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const alerteId = res.body.data.alerte.id
+
+    await request(app)
+      .patch(`/api/alertes/${alerteId}/repondre`)
+      .set('Authorization', `Bearer ${proche.token}`)
+      .send({ decision: 'decliner' })
+
+    const props = await request(app)
+      .get('/api/secouristes/mes-propositions')
+      .set('Authorization', `Bearer ${loin.token}`)
+    expect(props.statusCode).toBe(200)
+    const prop = props.body.data.find(p => p.alerte_id === alerteId)
+    expect(prop).toBeDefined()
+    expect(prop.refus_precedents).toBe(1)
+  })
+
+})
+
 describe('Attribution — secouriste occupé exclu, libéré à la clôture', () => {
 
   test('un secouriste en_intervention n\'est plus proposé, puis redevient disponible après clôture', async () => {

@@ -270,19 +270,47 @@ en base, donc insensible à la coupure réseau du moment.
 
 | Scénario | QoS | Session | Délivrance % | Lat. méd. (ms) | Lat. p95 (ms) | < 4 s % | Manquants |
 |----------|-----|---------|--------------|----------------|---------------|---------|-----------|
-| S0 | 1 | persist. |  |  |  |  |  |
-| S2 | 0 | propre |  |  |  |  |  |
-| S2 | 1 | persist. |  |  |  |  |  |
-| S3 | 1 | persist. |  |  |  |  |  |
-| S3 | 1 | propre |  |  |  |  |  |
-| S4 | 1 | persist. |  |  |  |  |  |
+| S0 | 1 | persist. | 100 | 1,4 | 2 | 100 | 0 |
+| S2 | 0 | propre | 100 | 330 | 4600 | 92 | 0 |
+| S2 | 1 | persist. | 100 | 203 | 711 | 100 | 0 |
+| S3 | 1 | persist. | 100 | 1,4 | ~7000 | 89 | 0 |
+| S3 | 1 | propre | 81 | 1,4 | --- | 81 | 19 % |
+| S4 | 1 | persist. | 100 | 899 | 1143 | 100 | 0 |
 
-**C — bout en bout** : latence Δt sur 10 essais → moyenne ___ ms, médiane ___ ms.
+**C — bout en bout** (Δt = `POST /api/alertes` → réception MQTT par le secouriste) :
 
-**D — overhead** : MQTT ___ o vs HTTP ___ o (charge utile ~120 o).
+- *Pilote, même émulateur Android (citoyen + secouriste)*, 10 essais : moyenne **96,8 ms**,
+  médiane 88,5 ms, écart-type 34 ms, min 66 ms, max 187 ms. Mesuré le 2026-06-19 (essais
+  détaillés : 187, 107, 100, 66, 89, 97, 78, 88, 81, 75 ms). Plancher applicatif (même
+  horloge, même pile réseau virtualisée) — valeur de comparaison, pas la mesure de référence.
+- *Référence, deux téléphones physiques* (Samsung A23 = citoyen, Galaxy Z Fold = secouriste,
+  même réseau WiFi), pilote 10 essais : moyenne **218,1 ms**, médiane 220,1 ms,
+  écart-type 52,7 ms, min 121,6 ms, max 286,6 ms (décalage d'horloge mesuré entre les deux
+  appareils : 259,6 ms, corrigé).
+- *Référence, même configuration, étendue à 30 essais nominaux* (vue d'ensemble) : moyenne
+  **230,9 ms**, médiane 210,2 ms, écart-type 109,1 ms, min 63,7 ms, max 470,7 ms. Mesuré le
+  2026-06-19 (décalage d'horloge mesuré : 259,7 ms, corrigé). Essais (ms, corrigés) : 118,
+  276, 288, 145, 151, 178, 209, 141, 214, 217, 439, 120, 334, 212, 471, 226, 157, 98, 350, 64,
+  152, 153, 451, 306, 267, 337, 366, 141, 154, 199.
+- *Sous dégradation réseau* (NetEm appliqué sur l'interface WiFi du serveur, donc sur les deux
+  trajets ; deux téléphones physiques, 10 essais par condition) :
+  - Latence 200 ms / gigue 50 ms : moyenne 681,7 ms, médiane 651,6 ms, écart-type 142,4 ms,
+    min 498,1 ms, max 956,1 ms, délivrance 100 % (décalage corrigé : 261,1 ms).
+  - Perte 15 % : moyenne 289,0 ms, médiane 211,6 ms, écart-type 334,6 ms, min 56,6 ms,
+    max 1212,6 ms, délivrance 100 % (décalage corrigé : 268,6 ms ; traîne large par
+    retransmission TCP, pas de message perdu — cohérent avec le test B).
+- *Coupure WiFi réelle du secouriste* (`svc wifi disable` ~10 s pendant l'émission de
+  l'alerte côté citoyen, puis `svc wifi enable`), 3 répétitions : 3/3 alertes délivrées
+  après reconnexion, temps de reprise (réactivation WiFi → réception du message en attente)
+  de 5,49 s, 5,66 s et 5,65 s (moyenne ≈ 5,6 s). Plus long que la reprise MQTT pure du test B
+  car inclut la réassociation radio réelle au point d'accès.
 
-**E — spatial** : nb incidents ___ ; zones de risque détectées ___ ; heatmap
-produite hors-ligne ☐.
+**D — overhead** (capture tcpdump sur `lo`, charge utile JSON ~97 o) : MQTT PUBLISH QoS1
+**115 o** (+ PUBACK 4 o) vs HTTP POST requête **438 o** / réponse **1348 o**. Ratio requête
+HTTP/MQTT ≈ 3,8× ; ratio échange complet (requête+réponse vs publication+accusé) ≈ 15×.
+
+**E — spatial** : nb incidents 41 (heatmap) ; zones de risque détectées 4 (≥ 2 incidents,
+8 quartiers couverts) ; heatmap produite hors-ligne ☑ (déjà validé, cf. chapitre 6).
 
 ---
 

@@ -90,6 +90,17 @@ if (process.env.NODE_ENV !== 'test') {
     console.log(`Environnement: ${process.env.NODE_ENV}`)
   })
 
+  // Expiration périodique des propositions sans réponse : toutes les 10 s, les
+  // propositions plus vieilles que DELAI_PROPOSITION_S sont marquées « expiree »
+  // et l'alerte est relancée vers le secouriste suivant. Sans ce balayage, une
+  // proposition envoyée à un secouriste qui ne répond jamais resterait bloquée.
+  const { expirerPropositions } = require('./services/alerteService')
+  setInterval(() => {
+    expirerPropositions().catch(err =>
+      console.error('Expiration des propositions :', err.message)
+    )
+  }, 10000).unref()
+
   // Arrêt propre : ferme le serveur HTTP, le client MQTT et le pool PostgreSQL
   const arretPropre = (signal) => {
     console.log(`\n${signal} reçu — arrêt en cours...`)

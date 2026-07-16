@@ -1,0 +1,11 @@
+# Enregistrements bruts et sorties générées (ne pas versionner)
+.work/
+demo_finale.mp4
+*_cote-a-cote.mp4
+clips/_intro.png
+clips/_outro.png
+clips/*_citoyen.mp4
+clips/*_secouriste.mp4
+admin_web.mp4
+organisation_web.mp4
+proches.mp4

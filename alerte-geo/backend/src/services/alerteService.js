@@ -13,6 +13,12 @@ const STRATEGIE = process.env.STRATEGIE_RECHERCHE || 'node'
 // que de déclencher un second dispatch.
 const RAYON_DOUBLON_M = parseInt(process.env.RAYON_DOUBLON_M || '150', 10)
 
+// Délai (secondes) au-delà duquel une proposition restée sans réponse expire
+// automatiquement et est relancée vers le secouriste suivant. Sans ce délai,
+// un secouriste qui ne répond jamais (téléphone en veille, oubli, batterie à
+// plat) bloquerait l'alerte indéfiniment.
+const DELAI_PROPOSITION_S = parseInt(process.env.DELAI_PROPOSITION_S || '45', 10)
+
 /**
  * [Stratégie « node »] Trouve le secouriste disponible le plus proche.
  * Charge TOUS les secouristes en service puis calcule la distance Haversine
@@ -135,6 +141,112 @@ async function trouverAlerteDoublon(latitude, longitude, typeIncident) {
 }
 
 /**
+ * Enregistre une tentative d'attribution pour [candidat] et lui publie la
+ * proposition sur son topic personnel. [refusPrecedents] est le nombre de
+ * secouristes déjà sollicités avant lui pour cette alerte (déclinés ou
+ * expirés) : il est transmis à l'application pour que le secouriste sache
+ * que la proposition n'est pas neuve.
+ */
+async function proposerA(alerte, candidat, refusPrecedents = 0) {
+  await db.none(`
+    INSERT INTO tentatives_attribution
+      (alerte_id, secouriste_id, distance_metres, latitude, longitude)
+    VALUES ($1, $2, $3, $4, $5)
+  `, [alerte.id, candidat.id, candidat.distance_metres, candidat.latitude, candidat.longitude])
+
+  publish(`notifications/secouriste/${candidat.utilisateur_id}`, {
+    type:             'nouvelle_alerte',
+    alerte_id:        alerte.id,
+    type_incident:    alerte.type_incident,
+    latitude:         alerte.latitude,
+    longitude:        alerte.longitude,
+    description:      alerte.description ?? null,
+    distance_m:       candidat.distance_metres,
+    refus_precedents: refusPrecedents,
+    timestamp:        new Date().toISOString()
+  }, { qos: 1 })
+}
+
+/**
+ * Relance le dispatch d'une alerte vers le prochain candidat, en excluant
+ * tous les secouristes déjà sollicités (déclinés, expirés ou en attente).
+ * Publie la proposition au suivant, ou l'alerte sur le topic général s'il
+ * n'y a plus de candidat. Renvoie le secouriste suivant (ou null).
+ */
+async function relancerDispatch(alerte) {
+  const sollicites = await db.manyOrNone(
+    'SELECT DISTINCT secouriste_id FROM tentatives_attribution WHERE alerte_id = $1',
+    [alerte.id]
+  )
+  const excludeIds = sollicites.map(s => s.secouriste_id)
+
+  const suivant = await trouverSecouriste(alerte.latitude, alerte.longitude, alerte.type_incident, excludeIds)
+
+  if (suivant) {
+    await proposerA(alerte, suivant, excludeIds.length)
+    publish(`alertes/nouvelle/${alerte.id}`, {
+      id: alerte.id, type_incident: alerte.type_incident,
+      latitude: alerte.latitude, longitude: alerte.longitude,
+      secouriste_id: suivant.id, distance_m: suivant.distance_metres
+    }, { qos: 2 })
+  } else {
+    publish('alertes/generale', {
+      id: alerte.id, type_incident: alerte.type_incident,
+      latitude: alerte.latitude, longitude: alerte.longitude,
+      secouriste_id: null
+    }, { qos: 2 })
+  }
+
+  return suivant
+}
+
+/**
+ * Expire les propositions restées sans réponse au-delà de
+ * [DELAI_PROPOSITION_S] et relance chaque alerte concernée vers le
+ * secouriste suivant. Le secouriste qui n'a pas répondu est prévenu
+ * (message `proposition_expiree`) pour que son application retire la
+ * proposition devenue caduque. Appelée périodiquement par le serveur ;
+ * renvoie le nombre de propositions expirées (journaux et tests).
+ */
+async function expirerPropositions() {
+  const expirees = await db.manyOrNone(`
+    UPDATE tentatives_attribution t
+    SET statut = 'expiree', decided_at = NOW()
+    FROM alertes a, secouristes s
+    WHERE t.alerte_id = a.id
+      AND s.id = t.secouriste_id
+      AND t.statut = 'proposee'
+      AND t.created_at < NOW() - make_interval(secs => $1)
+      AND a.statut = 'en_attente'
+    RETURNING t.alerte_id, s.utilisateur_id AS secouriste_utilisateur_id,
+              a.type_incident, a.latitude, a.longitude, a.description
+  `, [DELAI_PROPOSITION_S])
+
+  for (const exp of expirees) {
+    publish(`notifications/secouriste/${exp.secouriste_utilisateur_id}`, {
+      type:      'proposition_expiree',
+      alerte_id: exp.alerte_id,
+      timestamp: new Date().toISOString()
+    }, { qos: 1 })
+
+    const suivant = await relancerDispatch({
+      id:            exp.alerte_id,
+      type_incident: exp.type_incident,
+      latitude:      exp.latitude,
+      longitude:     exp.longitude,
+      description:   exp.description
+    })
+    console.log(
+      suivant
+        ? `Proposition expirée (alerte ${exp.alerte_id}) — relancée vers ${suivant.prenom} ${suivant.nom}`
+        : `Proposition expirée (alerte ${exp.alerte_id}) — plus aucun candidat, topic général`
+    )
+  }
+
+  return expirees.length
+}
+
+/**
  * Crée une nouvelle alerte
  * Enregistre en BDD, publie via MQTT, notifie les proches
  */
@@ -236,30 +348,12 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
 
     if (candidat) {
       secouriste = candidat
-      await db.none(`
-        INSERT INTO tentatives_attribution
-          (alerte_id, secouriste_id, distance_metres, latitude, longitude)
-        VALUES ($1, $2, $3, $4, $5)
-      `, [alerte.id, candidat.id, candidat.distance_metres, candidat.latitude, candidat.longitude])
-
       publish(`alertes/nouvelle/${alerte.id}`, payloadAlerte, { qos: 2 })
       // Notification ciblée au secouriste le plus proche : son app reçoit en temps réel
       // « proposition d'intervention » sur son topic personnel (QoS 1). Il doit
-      // répondre via PATCH /api/alertes/:id/repondre.
-      publish(
-        `notifications/secouriste/${candidat.utilisateur_id}`,
-        {
-          type:          'nouvelle_alerte',
-          alerte_id:     alerte.id,
-          type_incident: alerte.type_incident,
-          latitude:      alerte.latitude,
-          longitude:     alerte.longitude,
-          description:   alerte.description,
-          distance_m:    candidat.distance_metres,
-          timestamp:     new Date().toISOString()
-        },
-        { qos: 1 }
-      )
+      // répondre via PATCH /api/alertes/:id/repondre, sinon la proposition expire
+      // (voir expirerPropositions) et l'alerte est relancée vers le suivant.
+      await proposerA(alerte, candidat, 0)
       console.log(`Alerte proposée → secouriste ${candidat.prenom} ${candidat.nom} (${candidat.distance_metres}m)`)
     } else {
       // Publier sur topic général si aucun secouriste dispo
@@ -544,43 +638,7 @@ async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
     [tentative.id]
   )
 
-  const sollicites = await db.manyOrNone(
-    'SELECT DISTINCT secouriste_id FROM tentatives_attribution WHERE alerte_id = $1',
-    [alerteId]
-  )
-  const excludeIds = sollicites.map(s => s.secouriste_id)
-
-  const suivant = await trouverSecouriste(alerte.latitude, alerte.longitude, alerte.type_incident, excludeIds)
-
-  if (suivant) {
-    await db.none(`
-      INSERT INTO tentatives_attribution
-        (alerte_id, secouriste_id, distance_metres, latitude, longitude)
-      VALUES ($1, $2, $3, $4, $5)
-    `, [alerteId, suivant.id, suivant.distance_metres, suivant.latitude, suivant.longitude])
-
-    publish(`alertes/nouvelle/${alerteId}`, {
-      id: alerteId, type_incident: alerte.type_incident,
-      latitude: alerte.latitude, longitude: alerte.longitude,
-      secouriste_id: suivant.id, distance_m: suivant.distance_metres
-    }, { qos: 2 })
-
-    publish(`notifications/secouriste/${suivant.utilisateur_id}`, {
-      type:          'nouvelle_alerte',
-      alerte_id:     alerteId,
-      type_incident: alerte.type_incident,
-      latitude:      alerte.latitude,
-      longitude:     alerte.longitude,
-      distance_m:    suivant.distance_metres,
-      timestamp:     new Date().toISOString()
-    }, { qos: 1 })
-  } else {
-    publish('alertes/generale', {
-      id: alerteId, type_incident: alerte.type_incident,
-      latitude: alerte.latitude, longitude: alerte.longitude,
-      secouriste_id: null
-    }, { qos: 2 })
-  }
+  const suivant = await relancerDispatch(alerte)
 
   return { statut: 'declinee', secouriste_suivant_id: suivant?.id || null }
 }
@@ -704,5 +762,6 @@ module.exports = {
   trouverSecouristePlusProche,
   trouverSecouristePlusProcheIndexe,
   trouverSecouriste,
-  trouverAlerteDoublon
+  trouverAlerteDoublon,
+  expirerPropositions
 }

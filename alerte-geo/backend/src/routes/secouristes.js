@@ -176,7 +176,10 @@ router.get(
       const propositions = await db.manyOrNone(
         `SELECT
            t.id AS tentative_id, t.distance_metres, t.created_at AS proposee_at,
-           a.id AS alerte_id, a.type_incident, a.latitude, a.longitude, a.description
+           a.id AS alerte_id, a.type_incident, a.latitude, a.longitude, a.description,
+           (SELECT COUNT(*)::int FROM tentatives_attribution t2
+             WHERE t2.alerte_id = a.id
+               AND t2.statut IN ('declinee', 'expiree')) AS refus_precedents
          FROM tentatives_attribution t
          JOIN secouristes s ON s.id = t.secouriste_id
          JOIN alertes a     ON a.id = t.alerte_id
