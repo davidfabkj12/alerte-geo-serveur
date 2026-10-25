@@ -1,0 +1,64 @@
+# Surcouche de PRODUCTION, à combiner avec docker-compose.yml :
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# - Caddy devient le seul point d'entrée (80/443) : HTTPS pour l'API et les
+#   espaces web, MQTT sur WebSocket chiffré (wss://DOMAINE/mqtt).
+# - Plus aucun autre port publié : Postgres, Mosquitto et le backend ne sont
+#   joignables que par le réseau Docker interne.
+# - Sauvegarde quotidienne de la base.
+# Prérequis : un nom de domaine pointant vers le serveur (DOMAINE) et les ports
+# 80 et 443 ouverts (Let's Encrypt valide le domaine par le port 80).
+
+services:
+  postgres:
+    ports: !reset []
+
+  mosquitto:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    environment:
+      TRUST_PROXY: "1"
+      CORS_ORIGINS: "https://${DOMAINE:?définir DOMAINE dans .env}"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: alerte-geo-caddy
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - mosquitto
+    environment:
+      DOMAINE: "${DOMAINE:?définir DOMAINE dans .env}"
+      ACME_EMAIL: "${ACME_EMAIL:?définir ACME_EMAIL dans .env}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./admin-web:/srv/admin:ro
+      - ./organisation-web:/srv/organisation:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  sauvegarde:
+    image: postgis/postgis:16-3.4
+    container_name: alerte-geo-sauvegarde
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/sauvegarde.sh"]
+    environment:
+      PGPASSWORD: "${DB_PASSWORD:?définir DB_PASSWORD dans .env}"
+      RETENTION_JOURS: "${RETENTION_SAUVEGARDES_JOURS:-14}"
+    volumes:
+      - ./docker/sauvegarde/sauvegarde.sh:/sauvegarde.sh:ro
+      - sauvegardes:/sauvegardes
+
+volumes:
+  caddy_data:
+  caddy_config:
+  sauvegardes:

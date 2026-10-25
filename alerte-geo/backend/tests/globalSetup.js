@@ -15,7 +15,7 @@ module.exports = async function() {
     port:     parseInt(process.env.DB_PORT || '5432'),
     database: process.env.DB_NAME_TEST || 'alerte_geo_test',
     user:     process.env.DB_USER     || 'postgres',
-    password: String(process.env.DB_PASSWORD || '1234'),
+    password: String(process.env.DB_PASSWORD || ''),
   }
 
   console.log(`\n🔧 Connexion à: ${dbConfig.host}:${dbConfig.port}/${dbConfig.database} (user: ${dbConfig.user})`)

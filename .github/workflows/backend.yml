@@ -1,0 +1,80 @@
+# Tests du backend à chaque push / pull request touchant le backend ou l'infra.
+# Base PostgreSQL + PostGIS de test fournie par un service GitHub Actions ; le
+# broker MQTT n'est pas nécessaire (simulé dans les tests).
+name: Backend
+
+on:
+  push:
+    paths:
+      - 'alerte-geo/backend/**'
+      - 'docker/**'
+      - 'docker-compose*.yml'
+      - '.github/workflows/backend.yml'
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: alerte-geo/backend
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: ci_postgres
+          POSTGRES_DB: alerte_geo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: ci_postgres
+      DB_NAME_TEST: alerte_geo_test
+      JWT_SECRET: secret_ci_uniquement_pour_les_tests_32c
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: alerte-geo/backend/package-lock.json
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Vulnérabilités connues (dépendances de production)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Tests
+        run: npx jest --runInBand --forceExit --coverage --coverageReporters=text-summary
+
+  config-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fichiers compose valides (dev et production)
+        env:
+          DB_PASSWORD: x
+          JWT_SECRET: x
+          MQTT_USERNAME: x
+          MQTT_PASSWORD: x
+          MQTT_IDENTIFIANTS_SECRET: x
+          DOMAINE: exemple.cd
+          ACME_EMAIL: ci@exemple.cd
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+      - name: Image du backend
+        run: docker build -t alerte-geo-backend alerte-geo/backend

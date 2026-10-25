@@ -3,6 +3,7 @@ const { body, validationResult } = require('express-validator')
 const authService = require('../services/authService')
 const { authenticate } = require('../middleware/auth')
 const { limiteLogin, limiteInscription } = require('../middleware/rateLimit')
+const { identifiantsMqtt } = require('../services/mqttIdentifiants')
 
 const router = express.Router()
 
@@ -77,6 +78,16 @@ router.post('/login', limiteLogin, loginRules, validate, async (req, res, next) 
   } catch (err) {
     next(err)
   }
+})
+
+// GET /api/auth/mqtt — identifiants personnels du broker MQTT. Pour une session
+// déjà ouverte avant leur introduction (l'app ne les a pas reçus au login).
+router.get('/mqtt', authenticate, (req, res) => {
+  const mqtt = identifiantsMqtt(req.user)
+  if (!mqtt) {
+    return res.status(404).json({ success: false, message: 'Identifiants MQTT personnels non disponibles' })
+  }
+  res.json({ success: true, data: mqtt })
 })
 
 // GET /api/auth/me — profil de l'utilisateur connecté

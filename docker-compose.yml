@@ -29,18 +29,17 @@ services:
     image: eclipse-mosquitto:2
     container_name: alerte-geo-mosquitto
     restart: unless-stopped
-    # Génère le fichier de mots de passe et l'ACL à partir du .env, puis lance le
-    # broker (voir docker/mosquitto/entrypoint.sh).
+    # Génère mots de passe et ACL (compte du backend + un compte par utilisateur,
+    # liste tenue par le backend dans le volume mqtt_auth), recharge le broker
+    # quand elle change, puis le lance (voir docker/mosquitto/entrypoint.sh).
     entrypoint: ["/bin/sh", "/mosquitto/entrypoint.sh"]
     environment:
       MQTT_BACKEND_USER: "${MQTT_USERNAME:?définir MQTT_USERNAME dans .env}"
       MQTT_BACKEND_PASS: "${MQTT_PASSWORD:?définir MQTT_PASSWORD dans .env}"
-      MQTT_APP_USER: "${MQTT_APP_USERNAME:?définir MQTT_APP_USERNAME dans .env}"
-      MQTT_APP_PASS: "${MQTT_APP_PASSWORD:?définir MQTT_APP_PASSWORD dans .env}"
     ports:
-      # Les téléphones s'y connectent directement : le port doit rester joignable.
-      # Sur un serveur exposé à Internet, tant que le TLS (8883) n'est pas en place,
-      # mettre MQTT_BIND_IP=127.0.0.1 ou filtrer le port au pare-feu.
+      # Dev : les téléphones du réseau local s'y connectent directement (tcp://IP:1883).
+      # Production : port non publié (docker-compose.prod.yml), les apps passent par
+      # wss://DOMAINE/mqtt via Caddy.
       - "${MQTT_BIND_IP:-0.0.0.0}:1883:1883"
     volumes:
       - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
@@ -48,6 +47,7 @@ services:
       # Persistance : sessions persistantes + messages QoS 1/2 en file survivent
       # à un redémarrage du broker (garantie de livraison démontrée dans le mémoire).
       - mosquitto_data:/mosquitto/data
+      - mqtt_auth:/mqtt-auth
 
   backend:
     build: ./alerte-geo/backend
@@ -81,10 +81,25 @@ services:
       MQTT_USERNAME: "${MQTT_USERNAME}"
       MQTT_PASSWORD: "${MQTT_PASSWORD}"
       MQTT_CLIENT_ID: backend-server
+      # Comptes MQTT personnels : clé de dérivation des mots de passe + fichier
+      # partagé avec Mosquitto (voir src/services/mqttIdentifiants.js).
+      MQTT_IDENTIFIANTS_SECRET: "${MQTT_IDENTIFIANTS_SECRET:?définir MQTT_IDENTIFIANTS_SECRET dans .env}"
+      MQTT_PASSWD_FILE: /mqtt-auth/passwd.utilisateurs
+      # Dispatch et escalade (valeurs par défaut dans alerteService.js)
+      RAYON_MAX_DISPATCH_M: "${RAYON_MAX_DISPATCH_M:-25000}"
+      # Numéros affichés au citoyen quand aucun secouriste n'est disponible :
+      # JSON [{"libelle":"…","numero":"…"}], vide par défaut.
+      NUMEROS_URGENCE: "${NUMEROS_URGENCE:-[]}"
       # Répertoire de stockage des pièces justificatives et des rapports
       UPLOAD_DIR: /app/uploads
     volumes:
       - uploads:/app/uploads
+      - mqtt_auth:/mqtt-auth
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     ports:
       # Port hôte configurable (BACKEND_PORT) car 3000 peut être déjà occupé.
       - "${BACKEND_PORT:-3000}:3000"
@@ -93,3 +108,4 @@ volumes:
   pgdata:
   uploads:
   mosquitto_data:
+  mqtt_auth:

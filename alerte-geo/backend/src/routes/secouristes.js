@@ -74,12 +74,32 @@ router.patch(
         [longitude, latitude, req.secouriste.id]
       )
 
-      // Publier la position via MQTT (QoS 0 — fréquent, perte acceptable)
-      publish(
-        `secouristes/position/${req.user.id}`,
-        { secouriste_id: req.secouriste.id, latitude, longitude, timestamp: new Date().toISOString() },
-        { qos: 0 }
+      // La position n'est diffusée qu'aux citoyens que ce secouriste est en train
+      // de secourir, sur leur topic personnel `suivi/citoyen/{id}` (QoS 0 : flux
+      // fréquent, perte acceptable). Hors intervention, elle ne quitte pas le
+      // serveur : avant l'audit, tout abonné au broker suivait tous les secouristes.
+      const suivis = await db.manyOrNone(
+        `SELECT a.id AS alerte_id, c.utilisateur_id AS citoyen_utilisateur_id
+         FROM alertes a
+         JOIN citoyens c ON c.id = a.citoyen_id
+         WHERE a.secouriste_id = $1
+           AND a.statut IN ('en_cours', 'en_route', 'sur_place')`,
+        [req.secouriste.id]
       )
+      const horodatage = new Date().toISOString()
+      for (const s of suivis) {
+        publish(
+          `suivi/citoyen/${s.citoyen_utilisateur_id}`,
+          {
+            alerte_id:     s.alerte_id,
+            secouriste_id: req.user.id, // même id que `secouriste.id` des notifications
+            latitude:      parseFloat(latitude),
+            longitude:     parseFloat(longitude),
+            timestamp:     horodatage
+          },
+          { qos: 0 }
+        )
+      }
 
       res.json({ success: true, message: 'Position mise à jour', data: { latitude, longitude } })
     } catch (err) {

@@ -70,7 +70,8 @@ describe('PATCH /api/secouristes/statut', () => {
 
 describe('PATCH /api/secouristes/position', () => {
 
-  test('met à jour la position — retourne 200', async () => {
+  test('met à jour la position — 200, rien diffusé hors intervention', async () => {
+    publish.mockClear()
     const res = await request(app)
       .patch('/api/secouristes/position')
       .set('Authorization', `Bearer ${tokenSec}`)
@@ -78,11 +79,9 @@ describe('PATCH /api/secouristes/position', () => {
 
     expect(res.statusCode).toBe(200)
     expect(res.body.data.latitude).toBe(-11.6609)
-    expect(publish).toHaveBeenCalledWith(
-      expect.stringMatching(/^secouristes\/position\//),
-      expect.any(Object),
-      expect.objectContaining({ qos: 0 })
-    )
+    // La position ne quitte plus le serveur hors intervention (avant l'audit, elle
+    // était publiée à tous sur secouristes/position/{id}).
+    expect(publish).not.toHaveBeenCalled()
   })
 
   test('rejette une latitude invalide — retourne 400', async () => {

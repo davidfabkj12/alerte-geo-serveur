@@ -1,6 +1,7 @@
 const bcrypt  = require('bcryptjs')
 const jwt     = require('jsonwebtoken')
 const { db }  = require('../config/database')
+const { identifiantsMqtt, demanderSynchronisationMqtt } = require('./mqttIdentifiants')
 
 const SALT_ROUNDS = 10
 
@@ -80,7 +81,10 @@ async function register({ nom, prenom, telephone, email, password, role }) {
     role: user.role
   })
 
-  return { user, token }
+  // Le nouveau compte doit exister côté broker avant que l'app ne s'y connecte.
+  demanderSynchronisationMqtt()
+
+  return { user, token, mqtt: identifiantsMqtt(user) }
 }
 
 /**
@@ -118,9 +122,10 @@ async function login({ email, password }) {
 
   const token = generateToken({ id: user.id, role: user.role })
 
-  // Retourner sans le hash
+  // Retourner sans le hash. `mqtt` : identifiants personnels du broker (null si
+  // le mode par utilisateur est désactivé, ou pour un admin / une organisation).
   const { mot_de_passe_hash, ...safeUser } = user
-  return { user: safeUser, token }
+  return { user: safeUser, token, mqtt: identifiantsMqtt(safeUser) }
 }
 
 module.exports = {

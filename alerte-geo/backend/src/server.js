@@ -12,12 +12,20 @@ const procheRoutes      = require('./routes/proches')
 const organisationRoutes = require('./routes/organisations')
 const mqttConfig        = require('./config/mqtt')
 const { db }            = require('./config/database')
+const { authenticate }  = require('./middleware/auth')
 
 const app  = express()
 const PORT = process.env.PORT || 3000
 
+// Derrière le reverse proxy (Caddy, docker-compose.prod.yml) : req.ip doit être
+// l'IP réelle du client (limitation de débit), pas celle du proxy.
+if (process.env.TRUST_PROXY) app.set('trust proxy', parseInt(process.env.TRUST_PROXY, 10) || 1)
+
 app.use(helmet())
-app.use(cors())
+// CORS : en production, seules les origines listées (espaces web servis par le
+// proxy) ; les apps mobiles ne sont pas concernées par CORS. Sans liste : ouvert (dev).
+const originesCors = (process.env.CORS_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean)
+app.use(cors(originesCors.length ? { origin: originesCors } : {}))
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 
@@ -52,6 +60,20 @@ app.use('/api/utilisateurs', utilisateurRoutes)
 app.use('/api/spatial',      spatialRoutes)
 app.use('/api/proches',      procheRoutes)
 app.use('/api/organisations', organisationRoutes)
+
+// GET /api/config/urgence — numéros d'urgence affichés par l'app citoyen quand
+// aucun secouriste n'est disponible. Configurés par le déploiement
+// (NUMEROS_URGENCE = JSON [{"libelle":"…","numero":"…"}]) : aucun numéro n'est
+// codé en dur, ils dépendent de la ville et des partenaires.
+app.get('/api/config/urgence', authenticate, (req, res) => {
+  let numeros = []
+  try {
+    numeros = JSON.parse(process.env.NUMEROS_URGENCE || '[]')
+  } catch (err) {
+    console.error('NUMEROS_URGENCE illisible (JSON attendu) :', err.message)
+  }
+  res.json({ success: true, data: { numeros } })
+})
 
 // Accueil de l'API (la base /api et la racine n'ont pas d'endpoint métier).
 app.get(['/', '/api'], (req, res) => {
@@ -98,12 +120,28 @@ if (process.env.NODE_ENV !== 'test') {
   // propositions plus vieilles que DELAI_PROPOSITION_S sont marquées « expiree »
   // et l'alerte est relancée vers le secouriste suivant. Sans ce balayage, une
   // proposition envoyée à un secouriste qui ne répond jamais resterait bloquée.
-  const { expirerPropositions } = require('./services/alerteService')
-  setInterval(() => {
-    expirerPropositions().catch(err =>
-      console.error('Expiration des propositions :', err.message)
-    )
+  //
+  // Puis, dans le même passage (jamais deux balayages en parallèle), les alertes
+  // toujours sans secouriste sont re-proposées : un secouriste qui vient de
+  // passer en service à proximité les reçoit.
+  const { expirerPropositions, relancerAlertesSansSecouriste } = require('./services/alerteService')
+  let balayageEnCours = false
+  setInterval(async () => {
+    if (balayageEnCours) return
+    balayageEnCours = true
+    try {
+      await expirerPropositions()
+      await relancerAlertesSansSecouriste()
+    } catch (err) {
+      console.error('Balayage des alertes :', err.message)
+    } finally {
+      balayageEnCours = false
+    }
   }, 10000).unref()
+
+  // Comptes MQTT personnels : liste initiale pour le broker (voir mqttIdentifiants).
+  require('./services/mqttIdentifiants').synchroniserMqtt()
+    .catch(err => console.error('Synchronisation des comptes MQTT :', err.message))
 
   // Arrêt propre : ferme le serveur HTTP, le client MQTT et le pool PostgreSQL
   const arretPropre = (signal) => {

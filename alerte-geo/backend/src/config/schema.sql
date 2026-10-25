@@ -126,7 +126,9 @@ CREATE TABLE alertes (
   -- Posée quand l'alerte est rattachée à l'intervention d'une autre alerte
   -- (même type d'incident, même zone géographique : plusieurs citoyens
   -- signalent le même événement). Un seul secouriste sert tout le groupe.
-  alerte_liee_id    UUID REFERENCES alertes(id)
+  alerte_liee_id    UUID REFERENCES alertes(id),
+  -- Aucun secouriste disponible dans le rayon : date de l'escalade (migration 011)
+  escaladee_at      TIMESTAMPTZ
 );
 CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
 

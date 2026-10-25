@@ -106,7 +106,7 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
     const lignes = await db.any(`
       SELECT
         a.id, a.type_incident, a.statut, a.latitude, a.longitude,
-        a.description, a.created_at, a.secouriste_id,
+        a.description, a.created_at, a.secouriste_id, a.escaladee_at,
         su.id        AS sec_utilisateur_id,
         su.nom       AS sec_nom,
         su.prenom    AS sec_prenom,
@@ -132,10 +132,13 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       longitude:     a.longitude,
       description:   a.description,
       created_at:    a.created_at,
+      // Aucun secouriste disponible pour l'instant : l'app réaffiche le message
+      // et les numéros d'urgence après un redémarrage.
+      escaladee:     !!a.escaladee_at && a.statut === 'en_attente' && !a.secouriste_id,
       // Le secouriste est assigné dès le dispatch (pour qu'il voie l'alerte dans sa
       // liste), mais on ne l'expose au citoyen qu'à partir de la prise en charge.
       secouriste:    (a.secouriste_id && a.statut !== 'en_attente') ? {
-        id:           a.sec_utilisateur_id, // user id → topic secouristes/position/{id}
+        id:           a.sec_utilisateur_id, // user id (expéditeur des positions sur suivi/citoyen/{id})
         nom:          a.sec_nom,
         prenom:       a.sec_prenom,
         telephone:    a.sec_telephone,

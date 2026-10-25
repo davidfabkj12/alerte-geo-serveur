@@ -2,6 +2,7 @@ const express = require('express')
 const { body, param, query, validationResult } = require('express-validator')
 const { db } = require('../config/database')
 const { authenticate, authorize } = require('../middleware/auth')
+const { demanderSynchronisationMqtt } = require('../services/mqttIdentifiants')
 
 const router = express.Router()
 
@@ -86,6 +87,8 @@ router.patch(
       if (!maj) {
         return res.status(404).json({ success: false, message: 'Utilisateur introuvable' })
       }
+      // Compte suspendu : retiré du broker MQTT (plus de connexion temps réel).
+      demanderSynchronisationMqtt()
 
       res.json({
         success: true,

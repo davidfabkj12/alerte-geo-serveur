@@ -1,6 +1,7 @@
 const crypto = require('crypto')
 const { db } = require('../config/database')
 const { hashPassword, generateToken } = require('./authService')
+const { demanderSynchronisationMqtt } = require('./mqttIdentifiants')
 
 /** Mot de passe initial aléatoire (alphanumérique, ~10 caractères). */
 function genererMotDePasse(longueur = 10) {
@@ -160,6 +161,7 @@ async function creerSecouriste({ organisationId, nom, prenom, telephone, email }
     return { ...s, utilisateur: u }
   })
 
+  demanderSynchronisationMqtt()
   return { secouriste, motDePasse }
 }
 
@@ -191,6 +193,7 @@ async function majSecouriste({ organisationId, secouristeId, actif, statut }) {
       }
     }
     await db.none('UPDATE utilisateurs SET actif = $1 WHERE id = $2', [actif, sec.utilisateur_id])
+    demanderSynchronisationMqtt() // compte retiré (ou rétabli) côté broker
   }
   if (statut) {
     await db.none('UPDATE secouristes SET statut = $1 WHERE id = $2', [statut, secouristeId])
@@ -206,6 +209,7 @@ async function majSecouriste({ organisationId, secouristeId, actif, statut }) {
 async function supprimerSecouriste({ organisationId, secouristeId }) {
   const sec = await getSecouristeScoppe(organisationId, secouristeId)
   await db.none('DELETE FROM utilisateurs WHERE id = $1', [sec.utilisateur_id])
+  demanderSynchronisationMqtt()
   return { id: secouristeId }
 }
 

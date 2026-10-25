@@ -810,7 +810,9 @@
 // ══════════════════════════════════════════════════════
 // CONFIGURATION · changer l'URL selon l'environnement
 // ══════════════════════════════════════════════════════
-const API = 'http://localhost:3005/api';
+// Servie par Caddy (production) : même origine que l'API → chemin relatif.
+// Ouverte comme fichier local (dev) : backend Docker de dev.
+const API = location.protocol === 'file:' ? 'http://localhost:3005/api' : '/api';
 
 // ══════════════════════════════════════════════════════
 // ÉTAT
@@ -1112,6 +1114,10 @@ function renderTable(rows) {
         const type   = a.type_incident || 'autre';
         const statut = a.statut || 'en_attente';
         const nom    = [a.citoyen_prenom, a.citoyen_nom].filter(Boolean).join(' ') || 'N/D';
+        // Escaladée : aucun secouriste disponible dans le rayon, le citoyen a été
+        // prévenu et le backend réessaie ; à suivre en priorité.
+        const sansSecouriste = (a.escaladee_at && statut === 'en_attente')
+            ? `<div style="font-size:11px;font-weight:600;color:#C0392B;margin-top:4px">Sans secouriste</div>` : '';
         const tel    = a.citoyen_telephone ? `<div style="font-size:12px;color:#7F8C8D">${esc(a.citoyen_telephone)}</div>` : '';
         const lat    = a.latitude ? (+a.latitude).toFixed(5) : '?';
         const lng    = a.longitude ? (+a.longitude).toFixed(5) : '?';
@@ -1125,7 +1131,7 @@ function renderTable(rows) {
         }
         return `<tr class="clickable" onclick="openAlerteModal('${esc(a.id)}')">
             <td><span class="badge ${esc(type)}">${esc(TYPE_LABELS[type] || type)}</span></td>
-            <td><span class="chip ${esc(statut)}">${esc(STATUT_LABELS[statut] || statut)}</span></td>
+            <td><span class="chip ${esc(statut)}">${esc(STATUT_LABELS[statut] || statut)}</span>${sansSecouriste}</td>
             <td><div style="font-weight:500">${esc(nom)}</div>${tel}</td>
             <td style="font-size:12px;color:#7F8C8D;font-family:monospace">${lat}, ${lng}</td>
             <td style="font-size:12px;color:#7F8C8D">${date}</td>
