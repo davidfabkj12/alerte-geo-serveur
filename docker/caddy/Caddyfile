@@ -1,0 +1,49 @@
+# Point d'entrée unique en production : HTTPS (certificat Let's Encrypt obtenu et
+# renouvelé automatiquement par Caddy) sur le port 443, qui est aussi le port le
+# moins souvent bloqué par les réseaux mobiles et Wi-Fi publics.
+#   https://DOMAINE/api/...         API REST
+#   wss://DOMAINE/mqtt              MQTT sur WebSocket chiffré (apps mobiles)
+#   https://DOMAINE/admin/          espace administrateur
+#   https://DOMAINE/organisation/   portail des organisations
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAINE} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+
+	handle /health {
+		reverse_proxy backend:3000
+	}
+
+	handle /mqtt {
+		reverse_proxy mosquitto:9001
+	}
+
+	redir /admin /admin/
+	handle_path /admin/* {
+		root * /srv/admin
+		file_server
+	}
+
+	redir /organisation /organisation/
+	handle_path /organisation/* {
+		root * /srv/organisation
+		file_server
+	}
+
+	handle {
+		respond "Lushisure" 404
+	}
+}

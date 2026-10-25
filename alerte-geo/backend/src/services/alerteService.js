@@ -2,10 +2,11 @@ const { db }       = require('../config/database')
 const { publish }  = require('../config/mqtt')
 const { haversine } = require('../utils/haversine')
 
-// Stratégie de recherche du plus proche secouriste : 'node' (Haversine côté
-// application, O(n)) ou 'sql' (PostGIS KNN indexé). Conservées toutes deux pour
-// comparaison dans le mémoire. Voir docs/ et load-tests/.
-const STRATEGIE = process.env.STRATEGIE_RECHERCHE || 'node'
+// Stratégie de recherche du plus proche secouriste : 'sql' (PostGIS KNN indexé,
+// ~3 ms quel que soit le nombre de secouristes, par défaut) ou 'node' (Haversine
+// côté application, O(n), conservée pour la comparaison du mémoire). Voir
+// load-tests/RESULTATS.md.
+const STRATEGIE = process.env.STRATEGIE_RECHERCHE || 'sql'
 
 // Rayon (mètres) à l'intérieur duquel deux alertes du même type sont considérées
 // comme le même événement (plusieurs citoyens signalant le même incident) : la
@@ -18,6 +19,19 @@ const RAYON_DOUBLON_M = parseInt(process.env.RAYON_DOUBLON_M || '150', 10)
 // un secouriste qui ne répond jamais (téléphone en veille, oubli, batterie à
 // plat) bloquerait l'alerte indéfiniment.
 const DELAI_PROPOSITION_S = parseInt(process.env.DELAI_PROPOSITION_S || '45', 10)
+
+// Distance maximale (mètres) entre l'incident et un secouriste sollicité. Sans
+// limite, à l'échelle du pays, le « plus proche » pouvait être dans une autre
+// ville. 25 km couvrent largement une ville comme Lubumbashi.
+const RAYON_MAX_DISPATCH_M = parseInt(process.env.RAYON_MAX_DISPATCH_M || '25000', 10)
+
+// Une alerte toujours sans secouriste est re-proposée par le balayage périodique
+// pendant cette durée (heures) ; au-delà, elle reste visible côté admin seulement.
+const DUREE_RELANCE_H = parseInt(process.env.DUREE_RELANCE_H || '6', 10)
+
+// Un secouriste qui n'a pas répondu (proposition expirée) peut être resollicité
+// pour la même alerte après ce délai : téléphone en veille, réseau coupé…
+const RESOLLICITATION_APRES_S = parseInt(process.env.RESOLLICITATION_APRES_S || '300', 10)
 
 /**
  * [Stratégie « node »] Trouve le secouriste disponible le plus proche.
@@ -59,7 +73,7 @@ async function trouverSecouristePlusProche(latitude, longitude, typeIncident, ex
       parseFloat(sec.latitude),
       parseFloat(sec.longitude)
     )
-    if (dist < distanceMin) {
+    if (dist <= RAYON_MAX_DISPATCH_M && dist < distanceMin) {
       distanceMin = dist
       plusProche  = { ...sec, distance_metres: Math.round(dist) }
     }
@@ -100,9 +114,10 @@ async function trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncide
       AND uo.actif = TRUE
       AND $3::type_incident_enum = ANY(o.domaines)
       AND s.id <> ALL($4::uuid[])
+      AND ST_DWithin(s.position::geography, ${point}::geography, $5)
     ORDER BY s.position <-> ${point}
     LIMIT 1
-  `, [latitude, longitude, typeIncident, excludeIds])
+  `, [latitude, longitude, typeIncident, excludeIds, RAYON_MAX_DISPATCH_M])
 }
 
 /**
@@ -140,20 +155,21 @@ async function trouverAlerteDoublon(latitude, longitude, typeIncident) {
   `, [latitude, longitude, typeIncident, RAYON_DOUBLON_M])
 }
 
-/**
- * Enregistre une tentative d'attribution pour [candidat] et lui publie la
- * proposition sur son topic personnel. [refusPrecedents] est le nombre de
- * secouristes déjà sollicités avant lui pour cette alerte (déclinés ou
- * expirés) : il est transmis à l'application pour que le secouriste sache
- * que la proposition n'est pas neuve.
- */
-async function proposerA(alerte, candidat, refusPrecedents = 0) {
-  await db.none(`
+/** Insère la tentative d'attribution (dans la transaction `t` si fournie). */
+function insererProposition(t, alerte, candidat) {
+  return t.none(`
     INSERT INTO tentatives_attribution
       (alerte_id, secouriste_id, distance_metres, latitude, longitude)
     VALUES ($1, $2, $3, $4, $5)
   `, [alerte.id, candidat.id, candidat.distance_metres, candidat.latitude, candidat.longitude])
+}
 
+/**
+ * Publie la proposition au secouriste sur son topic personnel. [refusPrecedents]
+ * est le nombre de secouristes déjà sollicités avant lui pour cette alerte
+ * (déclinés ou expirés) : son application indique que la proposition n'est pas neuve.
+ */
+function publierProposition(alerte, candidat, refusPrecedents = 0) {
   publish(`notifications/secouriste/${candidat.utilisateur_id}`, {
     type:             'nouvelle_alerte',
     alerte_id:        alerte.id,
@@ -167,37 +183,117 @@ async function proposerA(alerte, candidat, refusPrecedents = 0) {
   }, { qos: 1 })
 }
 
+/** Enregistre une tentative d'attribution pour [candidat] et la lui publie. */
+async function proposerA(alerte, candidat, refusPrecedents = 0) {
+  await insererProposition(db, alerte, candidat)
+  publierProposition(alerte, candidat, refusPrecedents)
+}
+
 /**
- * Relance le dispatch d'une alerte vers le prochain candidat, en excluant
- * tous les secouristes déjà sollicités (déclinés, expirés ou en attente).
- * Publie la proposition au suivant, ou l'alerte sur le topic général s'il
- * n'y a plus de candidat. Renvoie le secouriste suivant (ou null).
+ * Aucun secouriste disponible dans le rayon. La première fois seulement, on date
+ * l'escalade (visible dans l'espace admin) et on prévient le citoyen, dont l'app
+ * affiche alors les numéros d'urgence. Les tentatives suivantes du balayage ne
+ * renvoient pas le message.
+ */
+async function escalader(alerte) {
+  const maj = await db.oneOrNone(`
+    UPDATE alertes a
+    SET escaladee_at = NOW()
+    FROM citoyens c
+    WHERE a.id = $1
+      AND c.id = a.citoyen_id
+      AND a.escaladee_at IS NULL
+    RETURNING c.utilisateur_id AS citoyen_utilisateur_id
+  `, [alerte.id])
+  if (!maj) return
+  publish(`notifications/citoyen/${maj.citoyen_utilisateur_id}`, {
+    alerte_id: alerte.id,
+    statut:    'en_attente',
+    escalade:  'aucun_secouriste',
+    timestamp: new Date().toISOString()
+  }, { qos: 1 })
+  console.warn(`Alerte ${alerte.id} : aucun secouriste disponible dans ${RAYON_MAX_DISPATCH_M} m — escaladée`)
+}
+
+/**
+ * Relance le dispatch d'une alerte vers le prochain candidat. Sont exclus les
+ * secouristes qui ont décliné, ceux qui ont une proposition ouverte, et ceux dont
+ * la proposition a expiré depuis moins de RESOLLICITATION_APRES_S.
+ *
+ * Transaction avec l'alerte verrouillée : on ne propose que si elle attend
+ * toujours un secouriste ET qu'aucune proposition n'est ouverte. Ainsi le
+ * balayage périodique, un refus et une expiration simultanés ne peuvent pas
+ * solliciter deux secouristes pour la même alerte. Sans candidat : escalade.
+ * Renvoie le secouriste sollicité (ou null).
  */
 async function relancerDispatch(alerte) {
-  const sollicites = await db.manyOrNone(
-    'SELECT DISTINCT secouriste_id FROM tentatives_attribution WHERE alerte_id = $1',
-    [alerte.id]
-  )
-  const excludeIds = sollicites.map(s => s.secouriste_id)
+  const resultat = await db.tx(async t => {
+    const a = await t.oneOrNone(
+      'SELECT statut, secouriste_id FROM alertes WHERE id = $1 FOR UPDATE',
+      [alerte.id]
+    )
+    if (!a || a.statut !== 'en_attente' || a.secouriste_id) return { etat: 'inutile' }
 
-  const suivant = await trouverSecouriste(alerte.latitude, alerte.longitude, alerte.type_incident, excludeIds)
+    const ouverte = await t.oneOrNone(
+      `SELECT 1 FROM tentatives_attribution WHERE alerte_id = $1 AND statut = 'proposee' LIMIT 1`,
+      [alerte.id]
+    )
+    if (ouverte) return { etat: 'inutile' }
 
-  if (suivant) {
-    await proposerA(alerte, suivant, excludeIds.length)
-    publish(`alertes/nouvelle/${alerte.id}`, {
-      id: alerte.id, type_incident: alerte.type_incident,
-      latitude: alerte.latitude, longitude: alerte.longitude,
-      secouriste_id: suivant.id, distance_m: suivant.distance_metres
-    }, { qos: 2 })
-  } else {
-    publish('alertes/generale', {
-      id: alerte.id, type_incident: alerte.type_incident,
-      latitude: alerte.latitude, longitude: alerte.longitude,
-      secouriste_id: null
-    }, { qos: 2 })
+    const exclus = await t.manyOrNone(`
+      SELECT DISTINCT secouriste_id FROM tentatives_attribution
+      WHERE alerte_id = $1
+        AND NOT (statut = 'expiree' AND decided_at < NOW() - make_interval(secs => $2))
+    `, [alerte.id, RESOLLICITATION_APRES_S])
+    const excludeIds = exclus.map(e => e.secouriste_id)
+
+    const candidat = await trouverSecouriste(alerte.latitude, alerte.longitude, alerte.type_incident, excludeIds)
+    if (!candidat) return { etat: 'aucun' }
+
+    await insererProposition(t, alerte, candidat)
+    return { etat: 'propose', candidat, refus: excludeIds.length }
+  })
+
+  if (resultat.etat === 'aucun') await escalader(alerte)
+  if (resultat.etat !== 'propose') return null
+
+  const { candidat, refus } = resultat
+  publierProposition(alerte, candidat, refus)
+  publish(`alertes/nouvelle/${alerte.id}`, {
+    id: alerte.id, type_incident: alerte.type_incident,
+    latitude: alerte.latitude, longitude: alerte.longitude,
+    secouriste_id: candidat.id, distance_m: candidat.distance_metres
+  }, { qos: 2 })
+  return candidat
+}
+
+/**
+ * Balayage périodique : re-propose les alertes qui attendent toujours un
+ * secouriste sans proposition ouverte (personne dans le rayon au moment de
+ * l'alerte, tous ont décliné…). Dès qu'un secouriste passe en service à
+ * proximité, il reçoit la proposition. Les alertes de moins de 30 s sont
+ * laissées au dispatch initial, encore en cours.
+ */
+async function relancerAlertesSansSecouriste() {
+  const alertes = await db.manyOrNone(`
+    SELECT a.id, a.type_incident, a.latitude, a.longitude, a.description
+    FROM alertes a
+    WHERE a.statut = 'en_attente'
+      AND a.secouriste_id IS NULL
+      AND a.created_at < NOW() - INTERVAL '30 seconds'
+      AND a.created_at > NOW() - make_interval(hours => $1)
+      AND NOT EXISTS (
+        SELECT 1 FROM tentatives_attribution t
+        WHERE t.alerte_id = a.id AND t.statut = 'proposee'
+      )
+    ORDER BY a.created_at
+  `, [DUREE_RELANCE_H])
+
+  let relancees = 0
+  for (const a of alertes) {
+    if (await relancerDispatch(a)) relancees++
   }
-
-  return suivant
+  return relancees
 }
 
 /**
@@ -277,13 +373,16 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     ORDER BY created_at DESC
     LIMIT 1
   `, [citoyen.id])
+  const MESSAGE_DEJA_ACTIVE = 'Vous avez déjà une alerte en cours. Annulez-la ou attendez sa clôture avant d\'en créer une nouvelle.'
   if (alerteActive) {
-    const err = new Error('Vous avez déjà une alerte en cours. Annulez-la ou attendez sa clôture avant d\'en créer une nouvelle.')
+    const err = new Error(MESSAGE_DEJA_ACTIVE)
     err.status = 409
     throw err
   }
 
-  // Enregistrer l'alerte en base
+  // Enregistrer l'alerte en base. Deux envois simultanés passent tous deux la
+  // vérification ci-dessus : l'index unique partiel (migration 012) refuse alors
+  // le second, traduit lui aussi en 409.
   const alerte = await db.one(`
     INSERT INTO alertes
       (citoyen_id, type_incident, statut, localisation, latitude, longitude, description)
@@ -294,7 +393,14 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     RETURNING
       id, citoyen_id, type_incident, statut,
       latitude, longitude, description, created_at
-  `, [citoyen.id, typeIncident, latitude, longitude, description || null])
+  `, [citoyen.id, typeIncident, latitude, longitude, description || null]).catch(err => {
+    if (err.code === '23505' && err.constraint === 'idx_alertes_une_active_par_citoyen') {
+      const doublon = new Error(MESSAGE_DEJA_ACTIVE)
+      doublon.status = 409
+      throw doublon
+    }
+    throw err
+  })
 
   // Doublon géographique : un secouriste est-il déjà en intervention sur une
   // alerte active du même type, à proximité (RAYON_DOUBLON_M) ? Cas typique :
@@ -356,9 +462,9 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
       await proposerA(alerte, candidat, 0)
       console.log(`Alerte proposée → secouriste ${candidat.prenom} ${candidat.nom} (${candidat.distance_metres}m)`)
     } else {
-      // Publier sur topic général si aucun secouriste dispo
-      publish('alertes/generale', payloadAlerte, { qos: 2 })
-      console.warn('Aucun secouriste disponible — alerte sur topic général')
+      // Personne dans le rayon : citoyen prévenu, alerte re-proposée par le
+      // balayage périodique dès qu'un secouriste se libère.
+      await escalader(alerte)
     }
   }
 
@@ -386,17 +492,9 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     )
   }
 
-  // Enregistrer la notification en base
-  await db.none(`
-    INSERT INTO notifications
-      (destinataire_id, alerte_id, type_notif, contenu)
-    SELECT
-      u.id, $1, 'alerte_nouvelle',
-      'Nouvelle alerte ' || $2 || ' émise'
-    FROM secouristes s
-    JOIN utilisateurs u ON u.id = s.utilisateur_id
-    WHERE s.statut = 'en_service'
-  `, [alerte.id, typeIncident])
+  // NB : on n'insère plus une ligne `notifications` par secouriste en service à
+  // chaque alerte (contenu générique jamais relu, 1,3 M lignes en dev après les
+  // tests de charge). La trace utile est dans tentatives_attribution.
 
   return {
     alerte,
@@ -411,11 +509,54 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
   }
 }
 
+// Rang des statuts « en cours » : une intervention ne fait qu'avancer.
+const RANG_STATUT = { en_attente: 0, en_cours: 1, en_route: 2, sur_place: 3 }
+const STATUTS_TERMINES = ['cloture', 'annulee']
+
 /**
- * Met à jour le statut d'une alerte
- * Notifie le citoyen via MQTT
+ * Transition de statut permise ? Jamais depuis un état terminé ; l'annulation
+ * est possible tant que l'alerte n'est pas terminée ; la clôture seulement une
+ * fois l'intervention démarrée ; sinon, uniquement vers l'avant
+ * (en_attente → en_cours → en_route → sur_place).
  */
-async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
+function transitionAutorisee(actuel, cible) {
+  if (STATUTS_TERMINES.includes(actuel)) return false
+  if (cible === 'annulee') return true
+  if (cible === 'cloture') return RANG_STATUT[actuel] >= 1
+  return RANG_STATUT[cible] > RANG_STATUT[actuel]
+}
+
+/**
+ * Clôt les propositions encore ouvertes d'une alerte (annulation) et renvoie
+ * l'utilisateur_id des secouristes concernés, pour qu'on les prévienne. Le type
+ * statut_tentative_enum n'a pas de valeur « annulee » : « expiree » + decided_at
+ * suffit à l'audit (la proposition n'a jamais reçu de réponse).
+ */
+async function cloreTentativesOuvertes(t, alerteId) {
+  const lignes = await t.manyOrNone(`
+    UPDATE tentatives_attribution ta
+    SET statut = 'expiree', decided_at = NOW()
+    FROM secouristes s
+    WHERE ta.alerte_id = $1
+      AND ta.statut = 'proposee'
+      AND s.id = ta.secouriste_id
+    RETURNING s.utilisateur_id
+  `, [alerteId])
+  return lignes.map(l => l.utilisateur_id)
+}
+
+/**
+ * Met à jour le statut d'une alerte et notifie le citoyen via MQTT.
+ *
+ * Seul le secouriste ASSIGNÉ à l'alerte peut la faire avancer (l'admin passe
+ * outre l'assignation, pas les règles de transition). Il n'y a plus de
+ * réassignation implicite sur `en_cours` : l'assignation passe uniquement par
+ * /repondre (acceptation) ou par le rattachement d'un doublon géographique.
+ * Tout se fait dans une transaction, l'alerte verrouillée (FOR UPDATE), pour
+ * que deux mises à jour simultanées ne se croisent pas ; les publications MQTT
+ * partent après validation.
+ */
+async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
 
   const statutsValides = ['en_cours', 'en_route', 'sur_place', 'cloture', 'annulee']
   if (!statutsValides.includes(statut)) {
@@ -424,91 +565,107 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
     throw err
   }
 
-  const updates = { statut }
-  if (statut === 'en_cours') updates.prise_en_charge_at = new Date()
-  if (statut === 'cloture')  updates.cloture_at         = new Date()
+  const { alerte, alerteMaj, proposesANotifier } = await db.tx(async t => {
+    const alerte = await t.oneOrNone(`
+      SELECT
+        a.id, a.citoyen_id, a.secouriste_id,
+        a.type_incident, a.latitude, a.longitude,
+        a.statut, a.created_at, a.prise_en_charge_at,
+        c.utilisateur_id AS citoyen_utilisateur_id,
+        s.utilisateur_id AS secouriste_utilisateur_id
+      FROM alertes a
+      JOIN citoyens c         ON c.id = a.citoyen_id
+      LEFT JOIN secouristes s ON s.id = a.secouriste_id
+      WHERE a.id = $1
+      FOR UPDATE OF a
+    `, [alerteId])
 
-  // Récupérer l'alerte avec le citoyen
-  const alerte = await db.oneOrNone(`
-    SELECT
-      a.id, a.citoyen_id, a.secouriste_id,
-      a.type_incident, a.latitude, a.longitude,
-      a.statut, a.created_at,
-      c.utilisateur_id AS citoyen_utilisateur_id
-    FROM alertes a
-    JOIN citoyens c ON c.id = a.citoyen_id
-    WHERE a.id = $1
-  `, [alerteId])
-
-  if (!alerte) {
-    const err = new Error('Alerte introuvable')
-    err.status = 404
-    throw err
-  }
-
-  // Lier le secouriste si premier statut en_cours (compat : un secouriste peut
-  // démarrer directement via ce statut sans passer par /repondre, ex. cas du
-  // doublon géo où il est déjà rattaché, ou flux historique).
-  let secouristeBoundId = alerte.secouriste_id
-  if (statut === 'en_cours' && secouristeUserId) {
-    const sec = await db.oneOrNone(
-      'SELECT id FROM secouristes WHERE utilisateur_id = $1',
-      [secouristeUserId]
-    )
-    if (sec) {
-      await db.none(
-        'UPDATE alertes SET secouriste_id = $1 WHERE id = $2',
-        [sec.id, alerteId]
-      )
-      secouristeBoundId = sec.id
+    if (!alerte) {
+      const err = new Error('Alerte introuvable')
+      err.status = 404
+      throw err
     }
-  }
+    if (utilisateur.role !== 'admin' && alerte.secouriste_utilisateur_id !== utilisateur.id) {
+      const err = new Error('Cette alerte ne vous est pas assignée')
+      err.status = 403
+      throw err
+    }
+    if (!transitionAutorisee(alerte.statut, statut)) {
+      const err = new Error(`Changement de statut impossible : ${alerte.statut} vers ${statut}`)
+      err.status = 409
+      throw err
+    }
 
-  // Mettre à jour le statut
-  const alerteMaj = await db.one(`
-    UPDATE alertes
-    SET statut             = $1,
-        prise_en_charge_at = COALESCE($2, prise_en_charge_at),
-        cloture_at         = COALESCE($3, cloture_at)
-    WHERE id = $4
-    RETURNING id, statut, prise_en_charge_at, cloture_at
-  `, [
-    statut,
-    updates.prise_en_charge_at || null,
-    updates.cloture_at         || null,
-    alerteId
-  ])
+    // Première entrée dans un statut « pris en charge » : on date la prise en charge.
+    const priseEnCharge = (RANG_STATUT[statut] >= 1 && !alerte.prise_en_charge_at) ? new Date() : null
+    const cloture       = statut === 'cloture' ? new Date() : null
 
-  // Le secouriste devient indisponible pour un nouveau dispatch tant qu'il
-  // n'a pas clôturé/annulé son intervention courante (corrige le bug où un
-  // secouriste « en_service » pouvait être réattribué à une autre alerte).
-  if (statut === 'en_cours' && secouristeBoundId) {
-    await db.none(
-      `UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`,
-      [secouristeBoundId]
-    )
-  }
+    const alerteMaj = await t.one(`
+      UPDATE alertes
+      SET statut             = $1,
+          prise_en_charge_at = COALESCE(prise_en_charge_at, $2),
+          cloture_at         = COALESCE($3, cloture_at)
+      WHERE id = $4
+      RETURNING id, statut, prise_en_charge_at, cloture_at
+    `, [statut, priseEnCharge, cloture, alerteId])
 
-  // À la clôture/annulation, libérer le secouriste — sauf s'il a encore une
-  // autre alerte active à charge (cas des alertes rattachées en doublon géo).
-  if (['cloture', 'annulee'].includes(statut) && secouristeBoundId) {
-    await db.none(`
-      UPDATE secouristes
-      SET statut = 'en_service'
-      WHERE id = $1
-        AND statut = 'en_intervention'
-        AND NOT EXISTS (
-          SELECT 1 FROM alertes a2
-          WHERE a2.secouriste_id = $1
-            AND a2.id <> $2
-            AND a2.statut NOT IN ('cloture', 'annulee')
-        )
-    `, [secouristeBoundId, alerteId])
-  }
+    const secouristeId = alerte.secouriste_id
+
+    // Le secouriste devient indisponible pour un nouveau dispatch tant qu'il
+    // n'a pas clôturé/annulé son intervention courante.
+    if (statut === 'en_cours' && secouristeId) {
+      await t.none(`UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`, [secouristeId])
+    }
+
+    // À la clôture/annulation, libérer le secouriste — sauf s'il a encore une
+    // autre alerte active à charge (cas des alertes rattachées en doublon géo).
+    if (STATUTS_TERMINES.includes(statut) && secouristeId) {
+      await t.none(`
+        UPDATE secouristes
+        SET statut = 'en_service'
+        WHERE id = $1
+          AND statut = 'en_intervention'
+          AND NOT EXISTS (
+            SELECT 1 FROM alertes a2
+            WHERE a2.secouriste_id = $1
+              AND a2.id <> $2
+              AND a2.statut NOT IN ('cloture', 'annulee')
+          )
+      `, [secouristeId, alerteId])
+    }
+
+    // Annulation d'une alerte encore proposée : les propositions ouvertes tombent.
+    const proposesANotifier = statut === 'annulee'
+      ? await cloreTentativesOuvertes(t, alerteId)
+      : []
+
+    // Clôture : historiser dans PostGIS, avec la durée réelle d'intervention.
+    if (statut === 'cloture') {
+      const debut = alerteMaj.prise_en_charge_at
+      const duree = debut
+        ? `${Math.round((Date.now() - new Date(debut).getTime()) / 60000)} minutes`
+        : null
+
+      await t.none(`
+        INSERT INTO historique_incidents
+          (alerte_id, localisation, type_incident, duree_intervention, horodatage_cloture)
+        VALUES
+          ($1,
+           ST_SetSRID(ST_MakePoint($3, $2), 4326),
+           $4,
+           $5::INTERVAL,
+           NOW())
+      `, [alerteId, alerte.latitude, alerte.longitude, alerte.type_incident, duree])
+    }
+
+    return { alerte, alerteMaj, proposesANotifier }
+  })
+
+  if (statut === 'cloture') console.log(`Incident historisé dans PostGIS — alerte ${alerteId}`)
 
   // Pour les statuts « pris en charge », joindre le secouriste assigné + sa position
   // afin que l'app citoyen puisse l'afficher/suivre sur la carte (et s'abonner à son
-  // topic de position `secouristes/position/{id}`). Position nulle si non encore connue.
+  // flux de position sur `suivi/citoyen/{id}`). Position nulle si non encore connue.
   let secouriste = null
   if (['en_cours', 'en_route', 'sur_place'].includes(statut)) {
     const sec = await db.oneOrNone(`
@@ -525,7 +682,7 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
     `, [alerteId])
     if (sec) {
       secouriste = {
-        id:           sec.utilisateur_id, // user id → topic secouristes/position/{id}
+        id:           sec.utilisateur_id, // user id (expéditeur des positions sur suivi/citoyen/{id})
         nom:          sec.nom,
         prenom:       sec.prenom,
         telephone:    sec.telephone,
@@ -548,30 +705,11 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
     { qos: 1 }
   )
 
-  // Si clôture — historiser dans PostGIS
-  if (statut === 'cloture') {
-    const duree = alerte.prise_en_charge_at
-      ? `${Math.round((Date.now() - new Date(alerte.prise_en_charge_at).getTime()) / 60000)} minutes`
-      : null
-
-    await db.none(`
-      INSERT INTO historique_incidents
-        (alerte_id, localisation, type_incident, duree_intervention, horodatage_cloture)
-      VALUES
-        ($1,
-         ST_SetSRID(ST_MakePoint($3, $2), 4326),
-         $4,
-         $5::INTERVAL,
-         NOW())
-    `, [
-      alerteId,
-      alerte.latitude,
-      alerte.longitude,
-      alerte.type_incident,
-      duree
-    ])
-
-    console.log(`Incident historisé dans PostGIS — alerte ${alerteId}`)
+  // Secouristes à qui l'alerte était encore proposée : retirer la proposition.
+  for (const uid of proposesANotifier) {
+    publish(`notifications/secouriste/${uid}`,
+      { alerte_id: alerteId, statut: 'annulee', timestamp: new Date().toISOString() },
+      { qos: 1 })
   }
 
   return alerteMaj
@@ -583,6 +721,11 @@ async function mettreAJourStatut({ alerteId, statut, secouristeUserId }) {
  * dans l'audit (avec sa distance/position au moment de la proposition) et
  * relance le dispatch vers le prochain candidat, en excluant tous les
  * secouristes déjà sollicités pour cette alerte.
+ *
+ * Transaction + alerte verrouillée, et la tentative n'est modifiée que si elle
+ * est ENCORE « proposee » : si le balayage d'expiration ou une annulation est
+ * passé juste avant, la réponse arrive trop tard (409) au lieu de produire
+ * deux secouristes assignés à la même alerte.
  */
 async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
   if (!['accepter', 'decliner'].includes(decision)) {
@@ -591,54 +734,68 @@ async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
     throw err
   }
 
-  const sec = await db.oneOrNone(
-    'SELECT id, utilisateur_id FROM secouristes WHERE utilisateur_id = $1',
-    [secouristeUserId]
-  )
-  if (!sec) {
-    const err = new Error('Profil secouriste introuvable')
-    err.status = 404
-    throw err
-  }
-
-  const alerte = await db.oneOrNone(
-    'SELECT id, type_incident, latitude, longitude FROM alertes WHERE id = $1',
-    [alerteId]
-  )
-  if (!alerte) {
-    const err = new Error('Alerte introuvable')
-    err.status = 404
-    throw err
-  }
-
-  const tentative = await db.oneOrNone(`
-    SELECT id FROM tentatives_attribution
-    WHERE alerte_id = $1 AND secouriste_id = $2 AND statut = 'proposee'
-    ORDER BY created_at DESC LIMIT 1
-  `, [alerteId, sec.id])
-  if (!tentative) {
-    const err = new Error('Aucune proposition en attente pour ce secouriste sur cette alerte')
-    err.status = 409
-    throw err
-  }
-
-  if (decision === 'accepter') {
-    await db.none(
-      `UPDATE tentatives_attribution SET statut = 'acceptee', decided_at = NOW() WHERE id = $1`,
-      [tentative.id]
+  const resultat = await db.tx(async t => {
+    const sec = await t.oneOrNone(
+      'SELECT id, utilisateur_id FROM secouristes WHERE utilisateur_id = $1',
+      [secouristeUserId]
     )
-    await db.none('UPDATE alertes SET secouriste_id = $1 WHERE id = $2', [sec.id, alerteId])
-    await db.none(`UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`, [sec.id])
-    return { statut: 'acceptee' }
-  }
+    if (!sec) {
+      const err = new Error('Profil secouriste introuvable')
+      err.status = 404
+      throw err
+    }
 
-  // decliner — relancer vers le prochain candidat, en excluant tous ceux déjà sollicités
-  await db.none(
-    `UPDATE tentatives_attribution SET statut = 'declinee', decided_at = NOW() WHERE id = $1`,
-    [tentative.id]
-  )
+    const alerte = await t.oneOrNone(
+      `SELECT id, statut, secouriste_id, type_incident, latitude, longitude, description
+       FROM alertes WHERE id = $1 FOR UPDATE`,
+      [alerteId]
+    )
+    if (!alerte) {
+      const err = new Error('Alerte introuvable')
+      err.status = 404
+      throw err
+    }
 
-  const suivant = await relancerDispatch(alerte)
+    const tentative = await t.oneOrNone(`
+      UPDATE tentatives_attribution
+      SET statut = $3, decided_at = NOW()
+      WHERE id = (
+          SELECT id FROM tentatives_attribution
+          WHERE alerte_id = $1 AND secouriste_id = $2 AND statut = 'proposee'
+          ORDER BY created_at DESC LIMIT 1
+        )
+        AND statut = 'proposee'
+      RETURNING id
+    `, [alerteId, sec.id, decision === 'accepter' ? 'acceptee' : 'declinee'])
+    if (!tentative) {
+      const err = new Error('Aucune proposition en attente pour ce secouriste sur cette alerte')
+      err.status = 409
+      throw err
+    }
+
+    if (decision === 'accepter') {
+      if (alerte.statut !== 'en_attente') {
+        // La transaction est annulée : la tentative reste telle quelle.
+        const err = new Error('Cette alerte n\'est plus disponible')
+        err.status = 409
+        throw err
+      }
+      await t.none('UPDATE alertes SET secouriste_id = $1 WHERE id = $2', [sec.id, alerteId])
+      await t.none(`UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`, [sec.id])
+      return { statut: 'acceptee' }
+    }
+
+    return { statut: 'declinee', alerte }
+  })
+
+  if (resultat.statut === 'acceptee') return resultat
+
+  // decliner — relancer vers le prochain candidat, seulement si l'alerte attend
+  // toujours un secouriste (pas déjà prise en charge, annulée ou clôturée).
+  const { alerte } = resultat
+  const suivant = (alerte.statut === 'en_attente' && !alerte.secouriste_id)
+    ? await relancerDispatch(alerte)
+    : null
 
   return { statut: 'declinee', secouriste_suivant_id: suivant?.id || null }
 }
@@ -656,7 +813,7 @@ async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
     SELECT
       a.id, a.type_incident, a.statut,
       a.latitude, a.longitude, a.description,
-      a.created_at, a.prise_en_charge_at, a.cloture_at,
+      a.created_at, a.prise_en_charge_at, a.cloture_at, a.escaladee_at,
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
       u.telephone AS citoyen_telephone
@@ -704,52 +861,93 @@ async function getAlerteById(id) {
  * charge (`en_cours`, `en_route`, `sur_place`), le citoyen ne peut plus annuler
  * depuis l'app : l'annulation relève alors du secouriste, après accord avec le
  * citoyen hors-système (ex. appel téléphonique).
- * Notifie le citoyen via MQTT (pas de secouriste assigné à ce stade).
+ * Les propositions encore ouvertes sont closes (sinon le secouriste proposé
+ * pourrait encore « accepter » une alerte annulée), et les secouristes concernés
+ * sont prévenus pour retirer la bannière de leur application.
  */
 async function annulerParCitoyen({ alerteId, citoyenUserId }) {
-  const alerte = await db.oneOrNone(`
-    SELECT
-      a.id, a.statut, a.secouriste_id,
-      c.utilisateur_id AS citoyen_utilisateur_id,
-      s.utilisateur_id AS secouriste_utilisateur_id
-    FROM alertes a
-    JOIN citoyens c     ON c.id = a.citoyen_id
-    LEFT JOIN secouristes s ON s.id = a.secouriste_id
-    WHERE a.id = $1
-  `, [alerteId])
+  const { alerte, alerteMaj, proposes } = await db.tx(async t => {
+    const alerte = await t.oneOrNone(`
+      SELECT
+        a.id, a.statut, a.secouriste_id,
+        c.utilisateur_id AS citoyen_utilisateur_id,
+        s.utilisateur_id AS secouriste_utilisateur_id
+      FROM alertes a
+      JOIN citoyens c     ON c.id = a.citoyen_id
+      LEFT JOIN secouristes s ON s.id = a.secouriste_id
+      WHERE a.id = $1
+      FOR UPDATE OF a
+    `, [alerteId])
 
-  if (!alerte) {
-    const err = new Error('Alerte introuvable')
-    err.status = 404
-    throw err
-  }
-  if (alerte.citoyen_utilisateur_id !== citoyenUserId) {
-    const err = new Error("Cette alerte ne vous appartient pas")
-    err.status = 403
-    throw err
-  }
-  if (alerte.statut !== 'en_attente') {
-    // Déjà prise en charge (en_cours/en_route/sur_place) ou terminée (cloture/annulee).
-    const message = ['cloture', 'annulee'].includes(alerte.statut)
-      ? "Cette alerte ne peut plus être annulée"
-      : "Cette alerte a été prise en charge : son annulation doit passer par le secouriste"
-    const err = new Error(message)
-    err.status = 409
-    throw err
-  }
+    if (!alerte) {
+      const err = new Error('Alerte introuvable')
+      err.status = 404
+      throw err
+    }
+    if (alerte.citoyen_utilisateur_id !== citoyenUserId) {
+      const err = new Error("Cette alerte ne vous appartient pas")
+      err.status = 403
+      throw err
+    }
+    if (alerte.statut !== 'en_attente') {
+      // Déjà prise en charge (en_cours/en_route/sur_place) ou terminée (cloture/annulee).
+      const message = ['cloture', 'annulee'].includes(alerte.statut)
+        ? "Cette alerte ne peut plus être annulée"
+        : "Cette alerte a été prise en charge : son annulation doit passer par le secouriste"
+      const err = new Error(message)
+      err.status = 409
+      throw err
+    }
 
-  const alerteMaj = await db.one(
-    `UPDATE alertes SET statut = 'annulee' WHERE id = $1 RETURNING id, statut`,
-    [alerteId]
-  )
+    const alerteMaj = await t.one(
+      `UPDATE alertes SET statut = 'annulee' WHERE id = $1 RETURNING id, statut`,
+      [alerteId]
+    )
+    const proposes = await cloreTentativesOuvertes(t, alerteId)
+    return { alerte, alerteMaj, proposes }
+  })
 
   const payload = { alerte_id: alerteId, statut: 'annulee', timestamp: new Date().toISOString() }
   publish(`notifications/citoyen/${alerte.citoyen_utilisateur_id}`, payload, { qos: 1 })
-  if (alerte.secouriste_utilisateur_id) {
-    publish(`notifications/secouriste/${alerte.secouriste_utilisateur_id}`, payload, { qos: 1 })
+
+  // Secouriste rattaché (doublon géo) + secouristes à qui l'alerte était proposée.
+  const aPrevenir = new Set(proposes)
+  if (alerte.secouriste_utilisateur_id) aPrevenir.add(alerte.secouriste_utilisateur_id)
+  for (const uid of aPrevenir) {
+    publish(`notifications/secouriste/${uid}`, payload, { qos: 1 })
   }
 
   return alerteMaj
+}
+
+/**
+ * Le compte connecté a-t-il le droit de lire cette alerte ? Le citoyen qui l'a
+ * créée, le secouriste qui y est assigné ou à qui elle est proposée (il doit
+ * pouvoir la voir sur la carte avant d'accepter), et l'admin.
+ */
+async function peutVoirAlerte(alerteId, utilisateur) {
+  if (utilisateur.role === 'admin') return true
+  const ligne = await db.oneOrNone(`
+    SELECT 1
+    FROM alertes a
+    JOIN citoyens c         ON c.id = a.citoyen_id
+    LEFT JOIN secouristes s ON s.id = a.secouriste_id
+    WHERE a.id = $1
+      AND (
+        ($3 = 'citoyen' AND c.utilisateur_id = $2)
+        OR ($3 = 'secouriste' AND (
+              s.utilisateur_id = $2
+              OR EXISTS (
+                SELECT 1 FROM tentatives_attribution t
+                JOIN secouristes s2 ON s2.id = t.secouriste_id
+                WHERE t.alerte_id = a.id
+                  AND t.statut = 'proposee'
+                  AND s2.utilisateur_id = $2
+              )
+        ))
+      )
+  `, [alerteId, utilisateur.id, utilisateur.role])
+  return !!ligne
 }
 
 module.exports = {
@@ -759,9 +957,11 @@ module.exports = {
   annulerParCitoyen,
   listerAlertes,
   getAlerteById,
+  peutVoirAlerte,
   trouverSecouristePlusProche,
   trouverSecouristePlusProcheIndexe,
   trouverSecouriste,
   trouverAlerteDoublon,
-  expirerPropositions
+  expirerPropositions,
+  relancerAlertesSansSecouriste
 }

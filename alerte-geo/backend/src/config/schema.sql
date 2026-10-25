@@ -1,6 +1,7 @@
 -- Extension PostGIS
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- Types ENUM
 CREATE TYPE role_enum           AS ENUM ('citoyen', 'secouriste', 'admin', 'organisation');
@@ -126,7 +127,9 @@ CREATE TABLE alertes (
   -- Posée quand l'alerte est rattachée à l'intervention d'une autre alerte
   -- (même type d'incident, même zone géographique : plusieurs citoyens
   -- signalent le même événement). Un seul secouriste sert tout le groupe.
-  alerte_liee_id    UUID REFERENCES alertes(id)
+  alerte_liee_id    UUID REFERENCES alertes(id),
+  -- Aucun secouriste disponible dans le rayon : date de l'escalade (migration 011)
+  escaladee_at      TIMESTAMPTZ
 );
 CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
 
@@ -197,6 +200,21 @@ CREATE INDEX idx_alertes_statut
   ON alertes (statut);
 CREATE INDEX idx_notifs_destinataire
   ON notifications (destinataire_id, lu);
+
+-- Clés étrangères filtrées en permanence + balayage des propositions ouvertes
+-- (migration 010).
+CREATE INDEX idx_alertes_citoyen    ON alertes (citoyen_id);
+CREATE INDEX idx_alertes_secouriste ON alertes (secouriste_id);
+CREATE INDEX idx_tentatives_ouvertes
+  ON tentatives_attribution (created_at)
+  WHERE statut = 'proposee';
+
+-- Une seule alerte active par citoyen + recherche de proches par nom (migration 012).
+CREATE UNIQUE INDEX idx_alertes_une_active_par_citoyen
+  ON alertes (citoyen_id)
+  WHERE statut NOT IN ('cloture', 'annulee');
+CREATE INDEX idx_utilisateurs_nom_trgm    ON utilisateurs USING GIN (nom gin_trgm_ops);
+CREATE INDEX idx_utilisateurs_prenom_trgm ON utilisateurs USING GIN (prenom gin_trgm_ops);
 
 -- Trigger updated_at
 CREATE OR REPLACE FUNCTION update_updated_at()

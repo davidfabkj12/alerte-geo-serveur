@@ -810,7 +810,9 @@
 // ══════════════════════════════════════════════════════
 // CONFIGURATION · changer l'URL selon l'environnement
 // ══════════════════════════════════════════════════════
-const API = 'http://localhost:3005/api';
+// Servie par Caddy (production) : même origine que l'API → chemin relatif.
+// Ouverte comme fichier local (dev) : backend Docker de dev.
+const API = location.protocol === 'file:' ? 'http://localhost:3005/api' : '/api';
 
 // ══════════════════════════════════════════════════════
 // ÉTAT
@@ -1053,7 +1055,7 @@ function buildMarkers(data) {
             ? new Date(p.horodatage_cloture).toLocaleDateString('fr-FR')
             : 'En cours';
         L.marker([+p.latitude, +p.longitude], { icon })
-            .bindPopup(`<b>${TYPE_LABELS[p.type_incident] || p.type_incident}</b><br>Durée : ${p.duree_intervention || 'N/A'}<br>Date : ${date}`)
+            .bindPopup(`<b>${esc(TYPE_LABELS[p.type_incident] || p.type_incident)}</b><br>Durée : ${esc(p.duree_intervention || 'N/A')}<br>Date : ${esc(date)}`)
             .addTo(markersLayer);
     });
 }
@@ -1066,7 +1068,7 @@ function buildZones(data) {
         L.circle([+z.latitude, +z.longitude], {
             radius: r, color: c, fillColor: c, fillOpacity: .12, weight: 2, dashArray: '7 5'
         })
-        .bindPopup(`<b>Zone à risque</b><br>Type dominant : ${TYPE_LABELS[z.type_dominant] || 'mixte'}<br>${z.nb_incidents} incident(s)`)
+        .bindPopup(`<b>Zone à risque</b><br>Type dominant : ${esc(TYPE_LABELS[z.type_dominant] || 'mixte')}<br>${esc(z.nb_incidents)} incident(s)`)
         .addTo(zonesLayer);
     });
 }
@@ -1112,7 +1114,11 @@ function renderTable(rows) {
         const type   = a.type_incident || 'autre';
         const statut = a.statut || 'en_attente';
         const nom    = [a.citoyen_prenom, a.citoyen_nom].filter(Boolean).join(' ') || 'N/D';
-        const tel    = a.citoyen_telephone ? `<div style="font-size:12px;color:#7F8C8D">${a.citoyen_telephone}</div>` : '';
+        // Escaladée : aucun secouriste disponible dans le rayon, le citoyen a été
+        // prévenu et le backend réessaie ; à suivre en priorité.
+        const sansSecouriste = (a.escaladee_at && statut === 'en_attente')
+            ? `<div style="font-size:11px;font-weight:600;color:#C0392B;margin-top:4px">Sans secouriste</div>` : '';
+        const tel    = a.citoyen_telephone ? `<div style="font-size:12px;color:#7F8C8D">${esc(a.citoyen_telephone)}</div>` : '';
         const lat    = a.latitude ? (+a.latitude).toFixed(5) : '?';
         const lng    = a.longitude ? (+a.longitude).toFixed(5) : '?';
         const date   = a.created_at
@@ -1123,10 +1129,10 @@ function renderTable(rows) {
             const d = Math.round((new Date(a.prise_en_charge_at) - new Date(a.created_at)) / 60000);
             delai = d < 60 ? `${d} min` : `${Math.round(d/60)}h ${d%60}min`;
         }
-        return `<tr class="clickable" onclick="openAlerteModal('${a.id}')">
-            <td><span class="badge ${type}">${TYPE_LABELS[type] || type}</span></td>
-            <td><span class="chip ${statut}">${STATUT_LABELS[statut] || statut}</span></td>
-            <td><div style="font-weight:500">${nom}</div>${tel}</td>
+        return `<tr class="clickable" onclick="openAlerteModal('${esc(a.id)}')">
+            <td><span class="badge ${esc(type)}">${esc(TYPE_LABELS[type] || type)}</span></td>
+            <td><span class="chip ${esc(statut)}">${esc(STATUT_LABELS[statut] || statut)}</span>${sansSecouriste}</td>
+            <td><div style="font-weight:500">${esc(nom)}</div>${tel}</td>
             <td style="font-size:12px;color:#7F8C8D;font-family:monospace">${lat}, ${lng}</td>
             <td style="font-size:12px;color:#7F8C8D">${date}</td>
             <td style="font-size:13px;color:${a.prise_en_charge_at ? '#27AE60' : '#F39C12'};font-weight:500">${delai}</td>
@@ -1152,6 +1158,16 @@ const ROLE_LABELS       = { citoyen: 'Citoyen', secouriste: 'Secouriste', organi
 
 let _secList    = [];   // secouristes chargés (selon filtre)
 let _currentSec = null; // secouriste affiché dans le modal
+
+// Échappe toute donnée saisie par un utilisateur (nom, email, nom de fichier…)
+// avant de l'insérer dans du HTML : sans ça, un nom piégé à l'inscription
+// exécute du JavaScript dans la session admin (vol du token). Même règle que
+// organisation-web/index.html. Toute nouvelle interpolation dans innerHTML ou
+// bindPopup doit passer par esc().
+function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 
 function avatarColor(key) {
     let h = 0;
@@ -1205,18 +1221,18 @@ function renderOrgTable(rows) {
         return `<tr>
             <td>
                 <div class="cell-id">
-                    <div class="avatar-sm" style="background:${avatarColor(nom)}">${nom.slice(0,2).toUpperCase()}</div>
+                    <div class="avatar-sm" style="background:${avatarColor(nom)}">${esc(nom.slice(0,2).toUpperCase())}</div>
                     <div>
-                        <div class="cell-main">${nom}</div>
-                        <div class="cell-sub">${o.email || ''}</div>
+                        <div class="cell-main">${esc(nom)}</div>
+                        <div class="cell-sub">${esc(o.email || '')}</div>
                     </div>
                 </div>
             </td>
-            <td><span class="type-tag ${type}">${TYPE_SEC_LABELS[type] || type}</span></td>
-            <td style="font-size:12px;color:#7F8C8D">${dom}</td>
-            <td><span class="chip ${verif}">${VERIF_LABELS[verif] || verif}</span></td>
+            <td><span class="type-tag ${esc(type)}">${esc(TYPE_SEC_LABELS[type] || type)}</span></td>
+            <td style="font-size:12px;color:#7F8C8D">${esc(dom)}</td>
+            <td><span class="chip ${esc(verif)}">${esc(VERIF_LABELS[verif] || verif)}</span></td>
             <td style="font-size:12px;color:#7F8C8D">${date} (${nbDocs} pièce(s))</td>
-            <td><div class="row-actions"><button class="btn-sm btn-ghost" onclick="openOrgModal('${o.id}')">Examiner</button></div></td>
+            <td><div class="row-actions"><button class="btn-sm btn-ghost" onclick="openOrgModal('${esc(o.id)}')">Examiner</button></div></td>
         </tr>`;
     }).join('');
 }
@@ -1258,7 +1274,7 @@ async function openOrgModal(id) {
     document.getElementById('sec-modal-name').textContent  = o.nom || 'N/D';
     document.getElementById('sec-modal-email').textContent = o.email || 'N/D';
     document.getElementById('sec-modal-type').textContent  = TYPE_SEC_LABELS[o.type] || o.type || 'N/D';
-    document.getElementById('sec-modal-verif').innerHTML   = `<span class="chip ${verif}">${VERIF_LABELS[verif] || verif}</span>`;
+    document.getElementById('sec-modal-verif').innerHTML   = `<span class="chip ${esc(verif)}">${esc(VERIF_LABELS[verif] || verif)}</span>`;
     document.getElementById('sec-modal-statut').textContent = (o.domaines || []).join(', ') || 'N/D';
     document.getElementById('sec-modal-tel').textContent   = o.telephone || 'N/D';
     document.getElementById('sec-modal-org').textContent   = o.email || 'N/D';
@@ -1292,15 +1308,15 @@ async function openOrgModal(id) {
             const ko = d.taille_octets ? `${Math.round(d.taille_octets / 1024)} Ko` : '';
             return `<div class="doc-item">
                 <div class="doc-info">
-                    <div class="doc-name">${DOC_LABELS[d.type_document] || d.type_document}</div>
-                    <div class="doc-sub">${d.nom_original || ''} ${ko ? '- ' + ko : ''}</div>
+                    <div class="doc-name">${esc(DOC_LABELS[d.type_document] || d.type_document)}</div>
+                    <div class="doc-sub">${esc(d.nom_original || '')} ${ko ? '- ' + ko : ''}</div>
                 </div>
-                <button class="doc-view" onclick="viewOrgDocument('${d.id}')">Visualiser</button>
+                <button class="doc-view" onclick="viewOrgDocument('${esc(d.id)}')">Visualiser</button>
             </div>`;
         }).join('');
     } catch (e) {
         document.getElementById('sec-modal-docs').innerHTML =
-            `<div class="empty">Impossible de charger les pièces : ${e.message}</div>`;
+            `<div class="empty">Impossible de charger les pièces : ${esc(e.message)}</div>`;
     }
 }
 
@@ -1364,15 +1380,15 @@ function renderUsersTable(rows) {
         return `<tr>
             <td>
                 <div class="cell-id">
-                    <div class="avatar-sm" style="background:${avatarColor(nom)}">${initials(u.prenom, u.nom)}</div>
+                    <div class="avatar-sm" style="background:${avatarColor(nom)}">${esc(initials(u.prenom, u.nom))}</div>
                     <div>
-                        <div class="cell-main">${nom}</div>
-                        <div class="cell-sub">${u.email || ''}</div>
+                        <div class="cell-main">${esc(nom)}</div>
+                        <div class="cell-sub">${esc(u.email || '')}</div>
                     </div>
                 </div>
             </td>
-            <td><span class="role-tag ${role}">${ROLE_LABELS[role] || role}</span></td>
-            <td style="font-size:13px;color:#7F8C8D">${u.telephone || 'N/D'}</td>
+            <td><span class="role-tag ${esc(role)}">${esc(ROLE_LABELS[role] || role)}</span></td>
+            <td style="font-size:13px;color:#7F8C8D">${esc(u.telephone || 'N/D')}</td>
             <td><span class="chip ${u.actif ? 'actif' : 'suspendu'}">${u.actif ? 'Actif' : 'Suspendu'}</span></td>
             <td style="font-size:12px;color:#7F8C8D">${date}</td>
             <td><div class="row-actions">${action}</div></td>
@@ -1414,8 +1430,8 @@ async function openAlerteModal(id) {
         const type   = a.type_incident || 'autre';
         const statut = a.statut || 'en_attente';
         document.getElementById('al-modal-sub').textContent = `Réf. ${String(id).slice(0,8)}`;
-        document.getElementById('al-type').innerHTML    = `<span class="badge ${type}">${TYPE_LABELS[type] || type}</span>`;
-        document.getElementById('al-statut').innerHTML  = `<span class="chip ${statut}">${STATUT_LABELS[statut] || statut}</span>`;
+        document.getElementById('al-type').innerHTML    = `<span class="badge ${esc(type)}">${esc(TYPE_LABELS[type] || type)}</span>`;
+        document.getElementById('al-statut').innerHTML  = `<span class="chip ${esc(statut)}">${esc(STATUT_LABELS[statut] || statut)}</span>`;
         document.getElementById('al-citoyen').textContent = [a.citoyen_prenom, a.citoyen_nom].filter(Boolean).join(' ') || 'N/D';
         document.getElementById('al-tel').textContent     = a.citoyen_telephone || 'N/D';
         document.getElementById('al-coords').textContent  = (a.latitude && a.longitude)

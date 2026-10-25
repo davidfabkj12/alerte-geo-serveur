@@ -6,3 +6,5 @@ tests
 coverage
 Dockerfile
 .dockerignore
+uploads
+docs

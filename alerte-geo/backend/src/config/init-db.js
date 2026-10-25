@@ -7,6 +7,12 @@ const path = require('path')
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'password123'
 
 async function initDatabase() {
+  // Jeu de démonstration (comptes connus, mot de passe commun) : interdit en
+  // production, sauf demande explicite.
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    console.error('init-db refusé en production (comptes de démo). ALLOW_DEMO_SEED=true pour forcer.')
+    process.exit(1)
+  }
   try {
     console.log('Initialisation de la base de données...')
     const schema = fs.readFileSync(
@@ -34,10 +40,10 @@ async function initDatabase() {
       // L'organisation est créée AVANT le secouriste car secouristes.organisation_id
       // est NOT NULL (le secouriste de démo est rattaché à l'hôpital de démo).
       const comptes = [
-        { nom: 'Mukala', prenom: 'Patrick', tel: '+243970000001', email: 'admin@alerte.cd',      role: 'admin' },
+        { nom: 'Administrateur', prenom: 'Demo', tel: '+243970000001', email: 'admin@alerte.cd',      role: 'admin' },
         { nom: 'David',  prenom: 'Citoyen', tel: '+243970000002', email: 'citoyen@alerte.cd',    role: 'citoyen' },
         { nom: 'Hôpital Général de Lubumbashi', prenom: 'Organisation', tel: '+243970000004', email: 'hopital@alerte.cd', role: 'organisation' },
-        { nom: 'Mwamba', prenom: 'Nathan',  tel: '+243970000003', email: 'secouriste@alerte.cd', role: 'secouriste' },
+        { nom: 'Secouriste', prenom: 'Demo',  tel: '+243970000003', email: 'secouriste@alerte.cd', role: 'secouriste' },
       ]
 
       let demoOrgId = null

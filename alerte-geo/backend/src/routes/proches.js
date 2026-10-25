@@ -1,21 +1,10 @@
 const express = require('express')
-const { body, param, query, validationResult } = require('express-validator')
+const { body, param, query } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const procheService = require('../services/procheService')
 const { authenticate, authorize } = require('../middleware/auth')
 
 const router = express.Router()
-
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors:  errors.array().map(e => ({ field: e.path, message: e.msg }))
-    })
-  }
-  next()
-}
 
 // Toutes les routes du réseau de proches sont réservées aux citoyens.
 router.use(authenticate, authorize('citoyen'))
@@ -55,14 +44,23 @@ router.get('/invitations', async (req, res, next) => {
   }
 })
 
-// POST /api/proches — inviter un proche par email
+// POST /api/proches — inviter un proche, par email (saisi) OU par utilisateur_id
+// (choisi dans la recherche, qui ne renvoie plus les emails).
 router.post(
   '/',
-  [body('email').isEmail().withMessage('Email invalide').normalizeEmail()],
+  [
+    body('email').optional().isEmail().withMessage('Email invalide').normalizeEmail(),
+    body('utilisateur_id').optional().isUUID().withMessage('Identifiant invalide'),
+    body().custom(b => !!b && (!!b.email !== !!b.utilisateur_id))
+      .withMessage('Fournir soit un email, soit un utilisateur_id')
+  ],
   validate,
   async (req, res, next) => {
     try {
-      const proche = await procheService.inviterProche(req.user.id, req.body.email)
+      const proche = await procheService.inviterProche(req.user.id, {
+        email:   req.body.email,
+        cibleId: req.body.utilisateur_id
+      })
       res.status(201).json({
         success: true,
         message: 'Invitation envoyée',

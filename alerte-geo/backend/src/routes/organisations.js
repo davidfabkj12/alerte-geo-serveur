@@ -1,10 +1,12 @@
 const express = require('express')
-const { body, param, query, validationResult } = require('express-validator')
+const { body, param, query } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const organisationService = require('../services/organisationService')
 const { authenticate, authorize } = require('../middleware/auth')
 const { chargerOrganisation } = require('../middleware/organisation')
 const { uploadOrganisation } = require('../config/upload')
 const { db } = require('../config/database')
+const { limiteInscription } = require('../middleware/rateLimit')
 
 const router = express.Router()
 
@@ -12,18 +14,6 @@ const router = express.Router()
 const orgGuard = [authenticate, authorize('organisation'), chargerOrganisation]
 
 const DOMAINES = ['medical', 'securite', 'incendie', 'accident', 'autre']
-
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors: errors.array().map(e => ({ field: e.path, message: e.msg }))
-    })
-  }
-  next()
-}
 
 // ── Inscription publique d'une organisation ───────────────────────────────────
 const registerRules = [
@@ -38,7 +28,7 @@ const registerRules = [
 ]
 
 // POST /api/organisations/register
-router.post('/register', registerRules, validate, async (req, res, next) => {
+router.post('/register', limiteInscription, registerRules, validate, async (req, res, next) => {
   try {
     const { nom, email, telephone, password, type, domaines, adresse } = req.body
     const result = await organisationService.registerOrganisation({

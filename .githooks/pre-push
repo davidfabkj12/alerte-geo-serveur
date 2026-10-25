@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Lance ./verifier.sh avant chaque push (activation : git config core.hooksPath .githooks).
+# Pour passer outre exceptionnellement : git push --no-verify
+exec "$(git rev-parse --show-toplevel)/verifier.sh"

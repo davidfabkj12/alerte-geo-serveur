@@ -1,23 +1,12 @@
 const express        = require('express')
-const { body, param, query, validationResult } = require('express-validator')
+const { body, param, query } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const { db }         = require('../config/database')
 const { publish }    = require('../config/mqtt')
 const { authenticate, authorize } = require('../middleware/auth')
 const { chargerSecouriste } = require('../middleware/secouriste')
 
 const router = express.Router()
-
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors: errors.array().map(e => ({ field: e.path, message: e.msg }))
-    })
-  }
-  next()
-}
 
 // PATCH /api/secouristes/statut — passer en service / hors service
 router.patch(
@@ -74,12 +63,32 @@ router.patch(
         [longitude, latitude, req.secouriste.id]
       )
 
-      // Publier la position via MQTT (QoS 0 — fréquent, perte acceptable)
-      publish(
-        `secouristes/position/${req.user.id}`,
-        { secouriste_id: req.secouriste.id, latitude, longitude, timestamp: new Date().toISOString() },
-        { qos: 0 }
+      // La position n'est diffusée qu'aux citoyens que ce secouriste est en train
+      // de secourir, sur leur topic personnel `suivi/citoyen/{id}` (QoS 0 : flux
+      // fréquent, perte acceptable). Hors intervention, elle ne quitte pas le
+      // serveur : avant l'audit, tout abonné au broker suivait tous les secouristes.
+      const suivis = await db.manyOrNone(
+        `SELECT a.id AS alerte_id, c.utilisateur_id AS citoyen_utilisateur_id
+         FROM alertes a
+         JOIN citoyens c ON c.id = a.citoyen_id
+         WHERE a.secouriste_id = $1
+           AND a.statut IN ('en_cours', 'en_route', 'sur_place')`,
+        [req.secouriste.id]
       )
+      const horodatage = new Date().toISOString()
+      for (const s of suivis) {
+        publish(
+          `suivi/citoyen/${s.citoyen_utilisateur_id}`,
+          {
+            alerte_id:     s.alerte_id,
+            secouriste_id: req.user.id, // même id que `secouriste.id` des notifications
+            latitude:      parseFloat(latitude),
+            longitude:     parseFloat(longitude),
+            timestamp:     horodatage
+          },
+          { qos: 0 }
+        )
+      }
 
       res.json({ success: true, message: 'Position mise à jour', data: { latitude, longitude } })
     } catch (err) {
