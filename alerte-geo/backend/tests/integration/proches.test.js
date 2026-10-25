@@ -24,7 +24,7 @@ const citoyenB = {
   password: 'MotDePasse456', role: 'citoyen'
 }
 
-let tokenA, tokenB
+let tokenA, tokenB, idA, idB
 
 async function cleanupTestData() {
   await db.none(`
@@ -59,10 +59,12 @@ beforeAll(async () => {
   const resA = await request(app).post('/api/auth/register').send(citoyenA)
   if (!resA.body.data) throw new Error(`Échec création A: ${JSON.stringify(resA.body)}`)
   tokenA = resA.body.data.token
+  idA    = resA.body.data.user.id
 
   const resB = await request(app).post('/api/auth/register').send(citoyenB)
   if (!resB.body.data) throw new Error(`Échec création B: ${JSON.stringify(resB.body)}`)
   tokenB = resB.body.data.token
+  idB    = resB.body.data.user.id
 })
 
 // Repartir d'un réseau vide avant chaque test
@@ -228,23 +230,69 @@ describe('DELETE /api/proches/:id', () => {
 })
 
 describe('GET /api/proches/recherche', () => {
-  test('trouve un citoyen par prénom', async () => {
+  test('trouve un citoyen par prénom, sans exposer ses coordonnées', async () => {
     const res = await request(app).get('/api/proches/recherche?q=CitoyenB')
       .set('Authorization', `Bearer ${tokenA}`)
     expect(res.statusCode).toBe(200)
-    expect(res.body.data.some(u => u.email.toLowerCase() === citoyenB.email.toLowerCase())).toBe(true)
+    const b = res.body.data.find(u => u.id === idB)
+    expect(b).toBeDefined()
+    expect(b).not.toHaveProperty('email')
+    expect(b).not.toHaveProperty('telephone')
+    expect(b.contact).toMatch(/•••/)
   })
 
   test("exclut le citoyen connecté de ses propres résultats", async () => {
     const res = await request(app).get('/api/proches/recherche?q=CitoyenA')
       .set('Authorization', `Bearer ${tokenA}`)
     expect(res.statusCode).toBe(200)
-    expect(res.body.data.some(u => u.email.toLowerCase() === citoyenA.email.toLowerCase())).toBe(false)
+    expect(res.body.data.some(u => u.id === idA)).toBe(false)
+  })
+
+  test('les jokers SQL ne permettent pas de parcourir l\'annuaire', async () => {
+    const res = await request(app).get('/api/proches/recherche?q=' + encodeURIComponent('%%'))
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.data).toHaveLength(0)
+  })
+
+  test('email partiel : aucun résultat ; email complet : trouvé', async () => {
+    const partiel = await request(app).get('/api/proches/recherche?q=' + encodeURIComponent('proches.test@'))
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(partiel.body.data.some(u => u.id === idB)).toBe(false)
+
+    const complet = await request(app).get('/api/proches/recherche?q=' + encodeURIComponent(citoyenB.email))
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(complet.body.data.some(u => u.id === idB)).toBe(true)
   })
 
   test('requête trop courte — 400', async () => {
     const res = await request(app).get('/api/proches/recherche?q=a')
       .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(400)
+  })
+})
+
+describe('invitation par identifiant (depuis la recherche)', () => {
+  test('inviter par utilisateur_id — 201, sans coordonnées en clair', async () => {
+    const res = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ utilisateur_id: idB })
+    expect(res.statusCode).toBe(201)
+    expect(res.body.data.email).toMatch(/•••/)
+    expect(res.body.data).not.toHaveProperty('telephone')
+  })
+
+  test('tant que l\'invitation est en attente, la liste masque le contact', async () => {
+    await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ utilisateur_id: idB })
+    const res = await request(app).get('/api/proches').set('Authorization', `Bearer ${tokenA}`)
+    const b = res.body.data.find(p => p.proche_utilisateur_id === idB)
+    expect(b.email).toMatch(/•••/)
+    expect(b.telephone).toBeNull()
+  })
+
+  test('email ET utilisateur_id fournis ensemble — 400', async () => {
+    const res = await request(app).post('/api/proches')
+      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email, utilisateur_id: idB })
     expect(res.statusCode).toBe(400)
   })
 })

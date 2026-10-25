@@ -5,6 +5,7 @@ const path           = require('path')
 const { authenticate, authorize } = require('../middleware/auth')
 const { db } = require('../config/database')
 const { uploadRapport, DOC_DIR_RAPPORT } = require('../config/upload')
+const { limiteAlerte } = require('../middleware/rateLimit')
 
 const router = express.Router()
 
@@ -49,6 +50,7 @@ router.post(
   '/',
   authenticate,
   authorize('citoyen'),
+  limiteAlerte,
   creerAlerteRules,
   validate,
   async (req, res, next) => {
@@ -72,11 +74,13 @@ router.post(
   }
 )
 
-// GET /api/alertes — lister les alertes (admin ou secouriste)
+// GET /api/alertes — lister toutes les alertes (admin uniquement : la liste
+// contient l'identité et le téléphone de tous les citoyens). Le secouriste
+// passe par /secouristes/mes-alertes et /secouristes/mes-propositions.
 router.get(
   '/',
   authenticate,
-  authorize('admin', 'secouriste'),
+  authorize('admin'),
   async (req, res, next) => {
     try {
       const { statut, limite, offset } = req.query
@@ -147,7 +151,10 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
   }
 })
 
-// GET /api/alertes/:id — détail d'une alerte
+// GET /api/alertes/:id — détail d'une alerte, réservé à ceux qui y ont part :
+// le citoyen auteur, le secouriste assigné ou à qui elle est proposée, l'admin.
+// Un tiers reçoit 404 (même réponse qu'une alerte inexistante : on ne confirme
+// pas l'existence d'une alerte qui ne le concerne pas).
 router.get(
   '/:id',
   authenticate,
@@ -155,6 +162,9 @@ router.get(
   validate,
   async (req, res, next) => {
     try {
+      if (!(await alerteService.peutVoirAlerte(req.params.id, req.user))) {
+        return res.status(404).json({ success: false, message: 'Alerte introuvable' })
+      }
       const alerte = await alerteService.getAlerteById(req.params.id)
       res.json({ success: true, data: alerte })
     } catch (err) {
@@ -163,7 +173,8 @@ router.get(
   }
 )
 
-// PATCH /api/alertes/:id/statut — mise à jour statut (secouriste)
+// PATCH /api/alertes/:id/statut — mise à jour statut (secouriste assigné, ou admin).
+// L'assignation et les transitions permises sont vérifiées par le service.
 router.patch(
   '/:id/statut',
   authenticate,
@@ -174,8 +185,8 @@ router.patch(
     try {
       const result = await alerteService.mettreAJourStatut({
         alerteId:         req.params.id,
-        statut:           req.body.statut,
-        secouristeUserId: req.user.id
+        statut:      req.body.statut,
+        utilisateur: req.user
       })
       res.json({
         success: true,
@@ -249,11 +260,31 @@ async function alerteDuSecouriste(alerteId, req) {
   return a ? a.id : null
 }
 
+// Garde commune aux routes de rapport : l'alerte doit être assignée au secouriste
+// connecté (ou l'appelant est admin). Place l'id VALIDÉ dans req.alerteId.
+// Doit passer AVANT multer : sinon le fichier est écrit sur disque avant tout
+// contrôle, et l'id brut de l'URL (décodé, donc « ../ » possible) sert au nom.
+async function exigerAlerteAssignee(req, res, next) {
+  try {
+    const alerteId = await alerteDuSecouriste(req.params.id, req)
+    if (!alerteId) {
+      return res.status(403).json({ success: false, message: 'Alerte introuvable ou non assignée' })
+    }
+    req.alerteId = alerteId
+    next()
+  } catch (err) {
+    next(err)
+  }
+}
+
 // POST /api/alertes/:id/rapport — déposer le rapport d'intervention (texte et/ou PDF)
 router.post(
   '/:id/rapport',
   authenticate,
   authorize('secouriste', 'admin'),
+  [param('id').isUUID().withMessage('ID alerte invalide')],
+  validate,
+  exigerAlerteAssignee,
   (req, res, next) => {
     uploadRapport.single('fichier')(req, res, (err) => {
       if (err) return res.status(err.status || 400).json({ success: false, message: err.message })
@@ -261,17 +292,13 @@ router.post(
     })
   },
   [
-    param('id').isUUID().withMessage('ID alerte invalide'),
     body('texte').optional().isString().isLength({ max: 5000 })
       .withMessage('Rapport trop long (max 5000 caractères)')
   ],
   validate,
   async (req, res, next) => {
     try {
-      const alerteId = await alerteDuSecouriste(req.params.id, req)
-      if (!alerteId) {
-        return res.status(403).json({ success: false, message: 'Alerte introuvable ou non assignée' })
-      }
+      const alerteId = req.alerteId
       const texte = (req.body.texte || '').trim()
       if (!texte && !req.file) {
         return res.status(400).json({ success: false, message: 'Rapport vide : texte ou PDF requis' })
@@ -299,18 +326,17 @@ router.get(
   authorize('secouriste', 'admin'),
   [param('id').isUUID().withMessage('ID alerte invalide')],
   validate,
+  exigerAlerteAssignee,
   async (req, res, next) => {
     try {
-      const alerteId = await alerteDuSecouriste(req.params.id, req)
-      if (!alerteId) {
-        return res.status(403).json({ success: false, message: 'Alerte introuvable ou non assignée' })
-      }
+      const alerteId = req.alerteId
       const ligne = await db.oneOrNone('SELECT rapport_fichier FROM alertes WHERE id = $1', [alerteId])
       if (!ligne || !ligne.rapport_fichier) {
         return res.status(404).json({ success: false, message: 'Aucun PDF pour ce rapport' })
       }
       res.type('application/pdf')
-      res.sendFile(path.join(DOC_DIR_RAPPORT, ligne.rapport_fichier), (err) => {
+      // basename : défense en profondeur, le nom stocké ne peut pas sortir du dossier.
+      res.sendFile(path.join(DOC_DIR_RAPPORT, path.basename(ligne.rapport_fichier)), (err) => {
         if (err && !res.headersSent) {
           res.status(404).json({ success: false, message: 'Fichier indisponible sur le serveur' })
         }

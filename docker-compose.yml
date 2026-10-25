@@ -1,14 +1,19 @@
 services:
+  # Tous les secrets viennent du fichier .env à côté de ce compose (non versionné,
+  # voir .env.example). `${VAR:?…}` : le démarrage échoue si la variable manque,
+  # plutôt que de tourner avec un secret par défaut connu de tous.
   postgres:
     image: postgis/postgis:16-3.4
     container_name: alerte-geo-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "1234"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?définir DB_PASSWORD dans .env}"
       POSTGRES_DB: alerte_geo
     ports:
-      - "5432:5432"
+      # Accessible depuis la machine hôte uniquement (outils, psql), jamais depuis
+      # le réseau : le backend la joint par le réseau interne Docker.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Crée alerte_geo + alerte_geo_test et applique le schéma aux deux
@@ -24,10 +29,25 @@ services:
     image: eclipse-mosquitto:2
     container_name: alerte-geo-mosquitto
     restart: unless-stopped
+    # Génère le fichier de mots de passe et l'ACL à partir du .env, puis lance le
+    # broker (voir docker/mosquitto/entrypoint.sh).
+    entrypoint: ["/bin/sh", "/mosquitto/entrypoint.sh"]
+    environment:
+      MQTT_BACKEND_USER: "${MQTT_USERNAME:?définir MQTT_USERNAME dans .env}"
+      MQTT_BACKEND_PASS: "${MQTT_PASSWORD:?définir MQTT_PASSWORD dans .env}"
+      MQTT_APP_USER: "${MQTT_APP_USERNAME:?définir MQTT_APP_USERNAME dans .env}"
+      MQTT_APP_PASS: "${MQTT_APP_PASSWORD:?définir MQTT_APP_PASSWORD dans .env}"
     ports:
-      - "1883:1883"
+      # Les téléphones s'y connectent directement : le port doit rester joignable.
+      # Sur un serveur exposé à Internet, tant que le TLS (8883) n'est pas en place,
+      # mettre MQTT_BIND_IP=127.0.0.1 ou filtrer le port au pare-feu.
+      - "${MQTT_BIND_IP:-0.0.0.0}:1883:1883"
     volumes:
       - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./docker/mosquitto/entrypoint.sh:/mosquitto/entrypoint.sh:ro
+      # Persistance : sessions persistantes + messages QoS 1/2 en file survivent
+      # à un redémarrage du broker (garantie de livraison démontrée dans le mémoire).
+      - mosquitto_data:/mosquitto/data
 
   backend:
     build: ./alerte-geo/backend
@@ -39,33 +59,29 @@ services:
       mosquitto:
         condition: service_started
     environment:
-      NODE_ENV: development
+      NODE_ENV: "${NODE_ENV:-production}"
       PORT: "3000"
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: alerte_geo
       DB_NAME_TEST: alerte_geo_test
       DB_USER: postgres
-      DB_PASSWORD: "1234"
+      DB_PASSWORD: "${DB_PASSWORD:?définir DB_PASSWORD dans .env}"
       DB_POOL_MAX: "10"
-      # Stratégie de recherche du plus proche secouriste : node | sql
-      STRATEGIE_RECHERCHE: "${STRATEGIE_RECHERCHE:-node}"
-      JWT_SECRET: une_cle_secrete_tres_longue_et_aleatoire_min_32_chars
-      JWT_EXPIRES_IN: 7d
-      # Broker MQTT : LOCAL par defaut (Mosquitto). Pour basculer sur un broker
-      # EN LIGNE (HiveMQ Cloud), definir ces variables dans un fichier .env a
-      # cote du docker-compose (non commite) :
-      #   MQTT_PROTOCOL=mqtts
-      #   MQTT_HOST=xxxxxxxx.s1.eu.hivemq.cloud
-      #   MQTT_PORT=8883
-      #   MQTT_USERNAME=...   MQTT_PASSWORD=...
+      # Stratégie de recherche du plus proche secouriste : sql (PostGIS KNN, défaut) | node
+      STRATEGIE_RECHERCHE: "${STRATEGIE_RECHERCHE:-sql}"
+      JWT_SECRET: "${JWT_SECRET:?définir JWT_SECRET dans .env (32+ caractères aléatoires)}"
+      JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-7d}"
+      # Broker MQTT : LOCAL par défaut (Mosquitto ci-dessus, identifiants du .env).
+      # Pour un broker EN LIGNE (HiveMQ Cloud), surcharger dans le .env :
+      #   MQTT_PROTOCOL=mqtts  MQTT_HOST=xxxxxxxx.s1.eu.hivemq.cloud  MQTT_PORT=8883
       MQTT_PROTOCOL: "${MQTT_PROTOCOL:-mqtt}"
       MQTT_HOST: "${MQTT_HOST:-mosquitto}"
       MQTT_PORT: "${MQTT_PORT:-1883}"
-      MQTT_USERNAME: "${MQTT_USERNAME:-}"
-      MQTT_PASSWORD: "${MQTT_PASSWORD:-}"
+      MQTT_USERNAME: "${MQTT_USERNAME}"
+      MQTT_PASSWORD: "${MQTT_PASSWORD}"
       MQTT_CLIENT_ID: backend-server
-      # Répertoire de stockage des pièces justificatives des secouristes
+      # Répertoire de stockage des pièces justificatives et des rapports
       UPLOAD_DIR: /app/uploads
     volumes:
       - uploads:/app/uploads
@@ -76,3 +92,4 @@ services:
 volumes:
   pgdata:
   uploads:
+  mosquitto_data:

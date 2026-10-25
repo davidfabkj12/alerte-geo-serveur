@@ -69,12 +69,16 @@ app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Route introuvable' })
 })
 
+// Erreurs métier (err.status 4xx) : leur message est destiné à l'utilisateur.
+// Erreurs internes (5xx, erreurs SQL…) : détail dans les journaux uniquement,
+// le client reçoit un message générique (pas de fuite de requêtes ou de schéma).
 app.use((err, req, res, next) => {
-  console.error('Erreur:', err.message)
-  res.status(err.status || 500).json({
-    success: false,
-    message: err.message || 'Erreur interne du serveur'
-  })
+  const status = err.status || err.statusCode || 500
+  if (status >= 500) {
+    console.error('Erreur interne :', err)
+    return res.status(status).json({ success: false, message: 'Erreur interne du serveur' })
+  }
+  res.status(status).json({ success: false, message: err.message })
 })
 
 if (process.env.NODE_ENV !== 'test') {

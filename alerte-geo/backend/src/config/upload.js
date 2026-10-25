@@ -1,6 +1,7 @@
 const multer = require('multer')
 const path   = require('path')
 const fs     = require('fs')
+const crypto = require('crypto')
 
 // Crée un dossier s'il n'existe pas. Tolérant : en local (tests) le dossier `uploads`
 // peut appartenir à root (volume Docker) et la création échouer — sans incident, car
@@ -46,10 +47,17 @@ assurerDossier(DOC_DIR_RAPPORT)
 
 const storageRapport = multer.diskStorage({
   destination: (req, file, cb) => cb(null, DOC_DIR_RAPPORT),
-  // Nom unique basé sur l'alerte : <alerteId>_<timestamp>.pdf
+  // Nom construit uniquement à partir de valeurs serveur : <alerteId>_<timestamp>_<aléa>.pdf.
+  // req.alerteId est l'UUID déjà validé et vérifié en base (exigerAlerteAssignee) ;
+  // ni req.params.id (décodé par Express, « ../ » possible) ni le nom du fichier
+  // envoyé par le client n'entrent dans le chemin.
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase()
-    cb(null, `${req.params.id}_${Date.now()}${ext}`)
+    if (!req.alerteId) {
+      const err = new Error('Alerte non vérifiée avant le dépôt du fichier')
+      err.status = 400
+      return cb(err)
+    }
+    cb(null, `${req.alerteId}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.pdf`)
   }
 })
 

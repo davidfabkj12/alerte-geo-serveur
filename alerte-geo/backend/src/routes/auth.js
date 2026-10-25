@@ -2,6 +2,7 @@ const express   = require('express')
 const { body, validationResult } = require('express-validator')
 const authService = require('../services/authService')
 const { authenticate } = require('../middleware/auth')
+const { limiteLogin, limiteInscription } = require('../middleware/rateLimit')
 
 const router = express.Router()
 
@@ -47,7 +48,7 @@ function validate(req, res, next) {
 }
 
 // POST /api/auth/register
-router.post('/register', registerRules, validate, async (req, res, next) => {
+router.post('/register', limiteInscription, registerRules, validate, async (req, res, next) => {
   try {
     const { nom, prenom, telephone, email, password, role } = req.body
     const result = await authService.register({
@@ -64,7 +65,7 @@ router.post('/register', registerRules, validate, async (req, res, next) => {
 })
 
 // POST /api/auth/login
-router.post('/login', loginRules, validate, async (req, res, next) => {
+router.post('/login', limiteLogin, loginRules, validate, async (req, res, next) => {
   try {
     const { email, password } = req.body
     const result = await authService.login({ email, password })

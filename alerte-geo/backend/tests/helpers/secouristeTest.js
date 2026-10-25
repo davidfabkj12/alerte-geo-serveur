@@ -67,4 +67,28 @@ async function creerSecouriste(opts = {}) {
   }
 }
 
-module.exports = { creerOrganisationVerifiee, creerSecouriste }
+/** Crée un compte admin de test et son token. */
+async function creerAdmin() {
+  const k = uid()
+  const u = await db.one(
+    `INSERT INTO utilisateurs (nom, prenom, telephone, email, mot_de_passe_hash, role)
+     VALUES ('Admin Helper', 'Test', $1, $2, 'x', 'admin') RETURNING id`,
+    [`+243922${k.slice(-7)}`, `admin.helper.${k}@alerte.cd`]
+  )
+  return { utilisateurId: u.id, token: generateToken({ id: u.id, role: 'admin' }) }
+}
+
+/**
+ * Propose explicitement une alerte à un secouriste (ligne « proposee »), comme le
+ * ferait le dispatch. Les tests ne dépendent ainsi pas du secouriste que le
+ * dispatch automatique aurait choisi parmi ceux restant en base de test.
+ */
+async function proposerA(alerteId, secouristeId) {
+  await db.none(
+    `INSERT INTO tentatives_attribution (alerte_id, secouriste_id, distance_metres)
+     VALUES ($1, $2, 0)`,
+    [alerteId, secouristeId]
+  )
+}
+
+module.exports = { creerOrganisationVerifiee, creerSecouriste, creerAdmin, proposerA }

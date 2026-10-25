@@ -5,6 +5,7 @@ const { authenticate, authorize } = require('../middleware/auth')
 const { chargerOrganisation } = require('../middleware/organisation')
 const { uploadOrganisation } = require('../config/upload')
 const { db } = require('../config/database')
+const { limiteInscription } = require('../middleware/rateLimit')
 
 const router = express.Router()
 
@@ -38,7 +39,7 @@ const registerRules = [
 ]
 
 // POST /api/organisations/register
-router.post('/register', registerRules, validate, async (req, res, next) => {
+router.post('/register', limiteInscription, registerRules, validate, async (req, res, next) => {
   try {
     const { nom, email, telephone, password, type, domaines, adresse } = req.body
     const result = await organisationService.registerOrganisation({

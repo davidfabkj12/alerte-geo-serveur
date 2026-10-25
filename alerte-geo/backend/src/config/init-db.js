@@ -7,6 +7,12 @@ const path = require('path')
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'password123'
 
 async function initDatabase() {
+  // Jeu de démonstration (comptes connus, mot de passe commun) : interdit en
+  // production, sauf demande explicite.
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+    console.error('init-db refusé en production (comptes de démo). ALLOW_DEMO_SEED=true pour forcer.')
+    process.exit(1)
+  }
   try {
     console.log('Initialisation de la base de données...')
     const schema = fs.readFileSync(

@@ -11,7 +11,7 @@ jest.mock('../../src/config/mqtt', () => ({
 }))
 
 const { publish } = require('../../src/config/mqtt')
-const { creerSecouriste } = require('../helpers/secouristeTest')
+const { creerSecouriste, creerAdmin, proposerA } = require('../helpers/secouristeTest')
 
 // Utilisateurs de test
 const citoyenData = {
@@ -34,8 +34,8 @@ const alerteValide = {
   description:   'Urgence médicale — test'
 }
 
-let tokenCitoyen, tokenSecouriste
-let citoyenId, secouristeId
+let tokenCitoyen, tokenSecouriste, tokenAdmin
+let citoyenId, secouristeId, secouristeProfilId
 
 // ─────────────────────────────────────────────
 // Nettoyage complet dans le bon ordre FK
@@ -113,9 +113,22 @@ beforeAll(async () => {
     statut: 'en_service',
     position: { lat: -11.6647, lng: 27.4794 }
   })
-  tokenSecouriste = sec.token
-  secouristeId    = sec.utilisateurId
+  tokenSecouriste    = sec.token
+  secouristeId       = sec.utilisateurId
+  secouristeProfilId = sec.secouristeId
+
+  tokenAdmin = (await creerAdmin()).token
 })
+
+// Propose l'alerte au secouriste de test puis la lui fait accepter (flux réel
+// /repondre) : depuis l'audit, seul le secouriste ASSIGNÉ peut changer le statut.
+async function accepterParSecouriste(alerteId) {
+  await proposerA(alerteId, secouristeProfilId)
+  return request(app)
+    .patch(`/api/alertes/${alerteId}/repondre`)
+    .set('Authorization', `Bearer ${tokenSecouriste}`)
+    .send({ decision: 'accepter' })
+}
 
 afterEach(async () => {
   await db.none(`
@@ -272,7 +285,7 @@ describe('POST /api/alertes', () => {
 // ─────────────────────────────────────────────
 describe('GET /api/alertes', () => {
 
-  test('secouriste liste les alertes — retourne 200', async () => {
+  test('admin liste les alertes — retourne 200', async () => {
     // Créer une alerte d'abord
     await request(app)
       .post('/api/alertes')
@@ -281,11 +294,19 @@ describe('GET /api/alertes', () => {
 
     const res = await request(app)
       .get('/api/alertes')
-      .set('Authorization', `Bearer ${tokenSecouriste}`)
+      .set('Authorization', `Bearer ${tokenAdmin}`)
 
     expect(res.statusCode).toBe(200)
     expect(res.body.success).toBe(true)
     expect(Array.isArray(res.body.data)).toBe(true)
+  })
+
+  test('secouriste ne peut plus lister toutes les alertes — retourne 403', async () => {
+    const res = await request(app)
+      .get('/api/alertes')
+      .set('Authorization', `Bearer ${tokenSecouriste}`)
+
+    expect(res.statusCode).toBe(403)
   })
 
   test('citoyen ne peut pas lister les alertes — retourne 403', async () => {
@@ -332,7 +353,8 @@ describe('GET /api/alertes/mes-alertes', () => {
       .set('Authorization', `Bearer ${tokenCitoyen}`)
     expect(res.body.data.find(a => a.id === id).secouriste).toBeNull()
 
-    // Le secouriste prend en charge
+    // Le secouriste accepte puis prend en charge
+    await accepterParSecouriste(id)
     await request(app)
       .patch(`/api/alertes/${id}/statut`)
       .set('Authorization', `Bearer ${tokenSecouriste}`)
@@ -363,6 +385,7 @@ describe('PATCH /api/alertes/:id/statut', () => {
       .send(alerteValide)
 
     alerteId = res.body.data?.alerte?.id
+    await accepterParSecouriste(alerteId)
   })
 
   test('secouriste met à jour le statut en en_cours — retourne 200', async () => {
@@ -467,7 +490,8 @@ describe('PATCH /api/alertes/:id/annuler', () => {
 
   test('annuler une alerte déjà prise en charge (en_cours) — 409', async () => {
     const id = await creerAlerte()
-    // Le secouriste prend l'alerte en charge.
+    // Le secouriste accepte puis prend l'alerte en charge.
+    await accepterParSecouriste(id)
     await request(app).patch(`/api/alertes/${id}/statut`)
       .set('Authorization', `Bearer ${tokenSecouriste}`)
       .send({ statut: 'en_cours' })

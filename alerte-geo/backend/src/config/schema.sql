@@ -198,6 +198,14 @@ CREATE INDEX idx_alertes_statut
 CREATE INDEX idx_notifs_destinataire
   ON notifications (destinataire_id, lu);
 
+-- Clés étrangères filtrées en permanence + balayage des propositions ouvertes
+-- (migration 010).
+CREATE INDEX idx_alertes_citoyen    ON alertes (citoyen_id);
+CREATE INDEX idx_alertes_secouriste ON alertes (secouriste_id);
+CREATE INDEX idx_tentatives_ouvertes
+  ON tentatives_attribution (created_at)
+  WHERE statut = 'proposee';
+
 -- Trigger updated_at
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER AS $$
