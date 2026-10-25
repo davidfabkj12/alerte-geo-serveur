@@ -373,13 +373,16 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     ORDER BY created_at DESC
     LIMIT 1
   `, [citoyen.id])
+  const MESSAGE_DEJA_ACTIVE = 'Vous avez déjà une alerte en cours. Annulez-la ou attendez sa clôture avant d\'en créer une nouvelle.'
   if (alerteActive) {
-    const err = new Error('Vous avez déjà une alerte en cours. Annulez-la ou attendez sa clôture avant d\'en créer une nouvelle.')
+    const err = new Error(MESSAGE_DEJA_ACTIVE)
     err.status = 409
     throw err
   }
 
-  // Enregistrer l'alerte en base
+  // Enregistrer l'alerte en base. Deux envois simultanés passent tous deux la
+  // vérification ci-dessus : l'index unique partiel (migration 012) refuse alors
+  // le second, traduit lui aussi en 409.
   const alerte = await db.one(`
     INSERT INTO alertes
       (citoyen_id, type_incident, statut, localisation, latitude, longitude, description)
@@ -390,7 +393,14 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     RETURNING
       id, citoyen_id, type_incident, statut,
       latitude, longitude, description, created_at
-  `, [citoyen.id, typeIncident, latitude, longitude, description || null])
+  `, [citoyen.id, typeIncident, latitude, longitude, description || null]).catch(err => {
+    if (err.code === '23505' && err.constraint === 'idx_alertes_une_active_par_citoyen') {
+      const doublon = new Error(MESSAGE_DEJA_ACTIVE)
+      doublon.status = 409
+      throw doublon
+    }
+    throw err
+  })
 
   // Doublon géographique : un secouriste est-il déjà en intervention sur une
   // alerte active du même type, à proximité (RAYON_DOUBLON_M) ? Cas typique :

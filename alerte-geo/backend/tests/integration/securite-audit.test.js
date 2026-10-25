@@ -178,6 +178,26 @@ describe('Cycle de vie — annulation et propositions', () => {
   })
 })
 
+describe('Course à la création : une seule alerte active par citoyen', () => {
+
+  test('deux SOS envoyés au même instant : un seul est créé, l\'autre reçoit 409', async () => {
+    const cit = await creerCitoyen()
+    const envoi = () => request(app)
+      .post('/api/alertes')
+      .set('Authorization', `Bearer ${cit.token}`)
+      .send({ type_incident: 'medical', latitude: 4.2, longitude: 24.2, description: 'audit' })
+
+    const reponses = await Promise.all([envoi(), envoi(), envoi()])
+    const codes = reponses.map(r => r.status).sort()
+    expect(codes).toEqual([201, 409, 409])
+
+    const n = await db.one(
+      `SELECT COUNT(*)::int AS n FROM alertes a JOIN citoyens c ON c.id = a.citoyen_id
+       WHERE c.utilisateur_id = $1 AND a.statut NOT IN ('cloture', 'annulee')`, [cit.utilisateurId])
+    expect(n.n).toBe(1)
+  })
+})
+
 describe('C3 — upload du rapport : pas de traversée de chemin', () => {
 
   test('un id encodé « ../ » est rejeté avant toute écriture sur disque', async () => {

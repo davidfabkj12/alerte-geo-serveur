@@ -1,5 +1,6 @@
 const express   = require('express')
-const { body, validationResult } = require('express-validator')
+const { body } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const authService = require('../services/authService')
 const { authenticate } = require('../middleware/auth')
 const { limiteLogin, limiteInscription } = require('../middleware/rateLimit')
@@ -31,22 +32,6 @@ const loginRules = [
   body('email').isEmail().normalizeEmail().withMessage('Email invalide'),
   body('password').notEmpty().withMessage('Mot de passe requis')
 ]
-
-// Middleware de validation
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors: errors.array().map(e => ({
-        field: e.path,
-        message: e.msg
-      }))
-    })
-  }
-  next()
-}
 
 // POST /api/auth/register
 router.post('/register', limiteInscription, registerRules, validate, async (req, res, next) => {

@@ -1,6 +1,7 @@
 -- Extension PostGIS
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 -- Types ENUM
 CREATE TYPE role_enum           AS ENUM ('citoyen', 'secouriste', 'admin', 'organisation');
@@ -207,6 +208,13 @@ CREATE INDEX idx_alertes_secouriste ON alertes (secouriste_id);
 CREATE INDEX idx_tentatives_ouvertes
   ON tentatives_attribution (created_at)
   WHERE statut = 'proposee';
+
+-- Une seule alerte active par citoyen + recherche de proches par nom (migration 012).
+CREATE UNIQUE INDEX idx_alertes_une_active_par_citoyen
+  ON alertes (citoyen_id)
+  WHERE statut NOT IN ('cloture', 'annulee');
+CREATE INDEX idx_utilisateurs_nom_trgm    ON utilisateurs USING GIN (nom gin_trgm_ops);
+CREATE INDEX idx_utilisateurs_prenom_trgm ON utilisateurs USING GIN (prenom gin_trgm_ops);
 
 -- Trigger updated_at
 CREATE OR REPLACE FUNCTION update_updated_at()

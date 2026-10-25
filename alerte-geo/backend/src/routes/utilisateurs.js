@@ -1,22 +1,11 @@
 const express = require('express')
-const { body, param, query, validationResult } = require('express-validator')
+const { body, param, query } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const { db } = require('../config/database')
 const { authenticate, authorize } = require('../middleware/auth')
 const { demanderSynchronisationMqtt } = require('../services/mqttIdentifiants')
 
 const router = express.Router()
-
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors: errors.array().map(e => ({ field: e.path, message: e.msg }))
-    })
-  }
-  next()
-}
 
 // GET /api/utilisateurs — liste des comptes (admin), filtrable par rôle,
 // statut d'activation (?actif=true|false) et recherche texte (?recherche=)

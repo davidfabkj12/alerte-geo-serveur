@@ -1,5 +1,6 @@
 const express        = require('express')
-const { body, param, query, validationResult } = require('express-validator')
+const { body, param, query } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const alerteService  = require('../services/alerteService')
 const path           = require('path')
 const { authenticate, authorize } = require('../middleware/auth')
@@ -8,18 +9,6 @@ const { uploadRapport, DOC_DIR_RAPPORT } = require('../config/upload')
 const { limiteAlerte } = require('../middleware/rateLimit')
 
 const router = express.Router()
-
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors:  errors.array().map(e => ({ field: e.path, message: e.msg }))
-    })
-  }
-  next()
-}
 
 const creerAlerteRules = [
   body('type_incident')

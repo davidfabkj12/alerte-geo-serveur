@@ -1,23 +1,12 @@
 const express        = require('express')
-const { body, param, query, validationResult } = require('express-validator')
+const { body, param, query } = require('express-validator')
+const { validate } = require('../middleware/validation')
 const { db }         = require('../config/database')
 const { publish }    = require('../config/mqtt')
 const { authenticate, authorize } = require('../middleware/auth')
 const { chargerSecouriste } = require('../middleware/secouriste')
 
 const router = express.Router()
-
-function validate(req, res, next) {
-  const errors = validationResult(req)
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      success: false,
-      message: 'Données invalides',
-      errors: errors.array().map(e => ({ field: e.path, message: e.msg }))
-    })
-  }
-  next()
-}
 
 // PATCH /api/secouristes/statut — passer en service / hors service
 router.patch(
