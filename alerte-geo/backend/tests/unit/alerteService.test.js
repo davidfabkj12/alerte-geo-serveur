@@ -45,7 +45,7 @@ describe('AlerteService — trouverSecouristePlusProche', () => {
   test('retourne le secouriste unique s\'il est disponible', async () => {
     db.manyOrNone.mockResolvedValue([{
       id: 'sec-uuid-1', utilisateur_id: 'usr-uuid-1',
-      nom: 'Mwamba', prenom: 'Nathan',
+      nom: 'Secouriste', prenom: 'Demo',
       telephone: '+243970000001',
       latitude: '-11.6700', longitude: '27.4900'
     }])
@@ -102,7 +102,7 @@ describe('AlerteService — trouverSecouristePlusProcheIndexe (PostGIS KNN)', ()
   test('délègue le calcul à PostGIS et renvoie la ligne unique', async () => {
     const ligne = {
       id: 'sec-uuid-1', utilisateur_id: 'usr-uuid-1',
-      nom: 'Mwamba', prenom: 'Nathan', telephone: '+243970000001',
+      nom: 'Secouriste', prenom: 'Demo', telephone: '+243970000001',
       latitude: -11.6700, longitude: 27.4900, distance_metres: 1234
     }
     db.oneOrNone.mockResolvedValue(ligne)

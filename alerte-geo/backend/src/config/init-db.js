@@ -40,10 +40,10 @@ async function initDatabase() {
       // L'organisation est créée AVANT le secouriste car secouristes.organisation_id
       // est NOT NULL (le secouriste de démo est rattaché à l'hôpital de démo).
       const comptes = [
-        { nom: 'Mukala', prenom: 'Patrick', tel: '+243970000001', email: 'admin@alerte.cd',      role: 'admin' },
+        { nom: 'Administrateur', prenom: 'Demo', tel: '+243970000001', email: 'admin@alerte.cd',      role: 'admin' },
         { nom: 'David',  prenom: 'Citoyen', tel: '+243970000002', email: 'citoyen@alerte.cd',    role: 'citoyen' },
         { nom: 'Hôpital Général de Lubumbashi', prenom: 'Organisation', tel: '+243970000004', email: 'hopital@alerte.cd', role: 'organisation' },
-        { nom: 'Mwamba', prenom: 'Nathan',  tel: '+243970000003', email: 'secouriste@alerte.cd', role: 'secouriste' },
+        { nom: 'Secouriste', prenom: 'Demo',  tel: '+243970000003', email: 'secouriste@alerte.cd', role: 'secouriste' },
       ]
 
       let demoOrgId = null
