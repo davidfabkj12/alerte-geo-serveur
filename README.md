@@ -1,0 +1,162 @@
+# Alerte Géo (Lushisure)
+
+Système d'alerte d'urgence géolocalisée, pensé pour Lubumbashi (RD Congo) et, plus
+largement, pour les villes où le réseau mobile coupe souvent.
+
+Un citoyen appuie longuement sur un bouton SOS. Sa position part vers le serveur, qui
+cherche le secouriste disponible le plus proche et le prévient en temps réel. Le citoyen
+voit ensuite le secouriste arriver sur une carte. Ses proches sont prévenus en même temps.
+
+Ce dépôt contient le **serveur** et les **espaces web**. Les deux applications Android sont
+dans des dépôts séparés :
+
+- application citoyen : [citoyenne](https://github.com/davidfabkj12/citoyenne)
+- application secouriste : [secouriste](https://github.com/davidfabkj12/secouriste)
+
+## Le problème
+
+Quand quelqu'un a un accident ou un malaise à Lubumbashi, il appelle, s'il connaît le bon
+numéro, puis il doit expliquer où il se trouve. Ça prend du temps, et la position décrite
+au téléphone est souvent imprécise. Une application peut envoyer la position exacte en un
+geste.
+
+Mais la plupart des applications d'alerte supposent un réseau stable. Ici, ce n'est pas le
+cas : environ 64 % de la population a la 3G et seulement 18 % la 4G, et les coupures sont
+fréquentes, aggravées par les délestages électriques (sources : DataReportal 2025, Internet
+Society Pulse, Opensignal 2025).
+
+Ce projet part donc d'une question simple : **une alerte peut-elle arriver quand même,
+malgré une coupure réseau ?**
+
+## Comment le système y répond
+
+- **MQTT** au lieu de requêtes HTTP répétées. C'est un protocole léger, fait pour les
+  liaisons lentes. Le serveur pousse les messages au lieu d'attendre qu'on les demande.
+- **QoS 1 et session persistante.** Si un téléphone perd le réseau, le broker garde ses
+  messages et les livre à la reconnexion.
+- **SOS hors ligne.** Sans réseau, l'application citoyen garde l'alerte et la renvoie dès
+  que la connexion revient, même si l'application a été fermée. Une clé unique empêche de
+  créer deux fois la même alerte.
+- **Escalade.** Si aucun secouriste ne répond, le citoyen est prévenu et voit les numéros
+  d'urgence de la ville.
+- **Repli SMS** (optionnel) quand l'envoi par Internet échoue.
+
+## Ce qui a été mesuré
+
+| Essai | Résultat |
+|---|---|
+| Coupure de 10 s, QoS 1 + session persistante | **100 %** des messages livrés (0 perdu) |
+| Même coupure, session non persistante ou QoS 0 | 81 % livrés |
+| Charge : 0 à 100 utilisateurs simultanés, 3 min | 0 % d'erreur, ~57 requêtes/s, 8 100 alertes créées |
+| Bout en bout, deux vrais téléphones | ~30 essais par condition (normale, retard, perte de paquets) et 10 coupures WiFi réelles |
+
+Détails : [`alerte-geo/backend/tests/perf/RESULTATS_MESURES.md`](alerte-geo/backend/tests/perf/RESULTATS_MESURES.md),
+[`load-tests/RESULTATS.md`](load-tests/RESULTATS.md) et le protocole terrain
+[`tests-terrain/README_PROTOCOLE.md`](tests-terrain/README_PROTOCOLE.md).
+
+**Limites, honnêtement :** les mesures MQTT ont été faites sur une seule machine, et le test
+sur deux téléphones sur WiFi. Le système n'a **jamais été testé sur le vrai réseau mobile
+congolais**, ni dans une vraie situation d'urgence. Les données des cartes de risque sont
+en partie fictives.
+
+## Architecture
+
+```
+ App citoyen ──HTTPS──┐                    ┌──> PostgreSQL + PostGIS
+ (Android)            │                    │    (alertes, positions, historique)
+                      ├──> Serveur Node ───┤
+ App secouriste ──────┘    (API REST)      └──> Mosquitto (MQTT)
+ (Android)                                        │
+      ^                                           │
+      └───────── notifications temps réel ────────┘
+
+ Espace admin / espace organisation (web) ──HTTPS──> Serveur
+```
+
+En production, Caddy est le seul point d'entrée : HTTPS pour l'API et les espaces web,
+MQTT sur WebSocket chiffré.
+
+| Dossier | Contenu |
+|---|---|
+| `alerte-geo/backend/` | API REST (Node.js, Express), attribution du secouriste le plus proche (PostGIS), notifications MQTT, analyse spatiale des incidents |
+| `admin-web/` | espace administrateur : comptes, alertes, carte de chaleur, zones à risque |
+| `organisation-web/` | espace des organisations de secours (hôpitaux, protection civile) |
+| `docker/` | configuration de Mosquitto, PostgreSQL, Caddy et des sauvegardes |
+| `load-tests/` | tests de charge (k6) |
+| `tests-terrain/` | banc de mesure sur deux téléphones (latence, coupures, NetEm) |
+
+## Lancer le projet en local
+
+Prérequis : Docker et Docker Compose.
+
+```bash
+cp .env.example .env      # puis remplacer chaque valeur « a_remplacer »
+docker compose up -d --build
+```
+
+L'API répond sur `http://localhost:3000/api/` (port réglable avec `BACKEND_PORT`). Les
+migrations de la base s'appliquent au démarrage du serveur.
+
+Pour avoir des comptes de démonstration (interdit en production) :
+
+```bash
+docker compose exec backend node src/config/init-db.js
+```
+
+## Mettre en production
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Il faut un nom de domaine qui pointe vers le serveur (`DOMAINE` dans `.env`) et les ports
+80 et 443 ouverts. La base est sauvegardée chaque jour ; copiez régulièrement ces
+sauvegardes hors du serveur.
+
+Avant toute mise en service réelle, lisez [l'audit de sécurité](https://github.com/davidfabkj12/citoyenne/blob/master/AUDIT.md)
+et son suivi.
+
+## Tests
+
+```bash
+./verifier.sh
+```
+
+Le script reproduit la CI : il vérifie les fichiers Compose, construit l'image, lance une
+base PostGIS jetable, puis exécute `npm audit` et les 165 tests du serveur.
+
+## État du projet
+
+Le système est né d'un mémoire de licence en génie logiciel (Université Nouveaux Horizons,
+Lubumbashi, 2026), puis a été durci pour un vrai déploiement : audit de sécurité, HTTPS,
+comptes MQTT personnels, SOS hors ligne.
+
+C'est encore un **prototype**. Il n'est déployé nulle part et n'a pas de financement. Je le
+publie pour qu'il puisse servir à d'autres : services d'urgence, ONG, municipalités ou
+développeurs qui voudraient le reprendre, l'adapter à leur ville ou le tester sur le
+terrain.
+
+Ce qui manque pour un premier pilote : un hébergement, des partenaires de secours, les vrais
+numéros d'urgence de la ville et des essais sur réseau mobile.
+
+## Contribuer
+
+Les signalements de bugs et les propositions sont bienvenus dans les *issues*. Pour une
+faille de sécurité, suivez [SECURITY.md](SECURITY.md) et ne la publiez pas.
+
+## Note sur la méthode
+
+J'ai conçu ce système, choisi son architecture et fait les mesures sur le terrain. Pour
+écrire une partie du code, des tests et de la documentation, je me suis aidé d'outils d'IA ;
+tout a été relu, testé et vérifié par moi.
+
+## Licence
+
+[GNU AGPL v3](LICENSE). Vous pouvez utiliser, modifier et redistribuer ce code. Si vous
+proposez une version modifiée comme service en ligne, vous devez publier vos modifications
+sous la même licence.
+
+Les noms « Alerte Géo » et « Lushisure » et le logo ne sont pas couverts par la licence :
+une version modifiée doit porter un autre nom.
+
+© 2026 David Fabrizi

@@ -1,7 +1,7 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "API REST, attribution par proximité (PostGIS) et notifications MQTT du système d'alerte d'urgence Alerte Géo",
   "main": "src/server.js",
   "directories": {
     "test": "tests"
@@ -26,8 +26,8 @@
     ]
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "David Fabrizi",
+  "license": "AGPL-3.0-only",
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",

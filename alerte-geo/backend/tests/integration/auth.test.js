@@ -4,19 +4,19 @@ const { db, pgp } = require('../../src/config/database')
 
 // Données de test réutilisables
 const validCitoyen = {
-  nom:       'Kabila',
+  nom:       'Mukendi',
   prenom:    'Jean',
   telephone: '+243970111001',
-  email:     'jean.kabila.test@alerte.cd',
+  email:     'jean.mukendi.test@alerte.cd',
   password:  'MotDePasse123',
   role:      'citoyen'
 }
 
 const validSecouriste = {
-  nom:       'Tshisekedi',
+  nom:       'Ilunga',
   prenom:    'Marc',
   telephone: '+243970111002',
-  email:     'marc.tshy.test@alerte.cd',
+  email:     'marc.ilunga.test@alerte.cd',
   password:  'MotDePasse456',
   role:      'secouriste'
 }
