@@ -43,7 +43,7 @@ cd ~/Documents/Memoire/tests-terrain
 # 1. Mesurer le décalage d'horloge des deux téléphones (avant la série)
 ./offset.sh                     # note les valeurs affichées
 
-# 2. Condition nominale (30 essais) — pas de dégradation
+# 2. Condition nominale (30 essais), pas de dégradation
 ./essai.sh 30
 
 # 3. Condition latence 200 ms ± 50 ms (30 essais)

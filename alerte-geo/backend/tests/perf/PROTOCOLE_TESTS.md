@@ -1,4 +1,4 @@
-# Protocole de tests — Système d'alerte géolocalisée « Alerte Géo »
+# Protocole de tests : Système d'alerte géolocalisée « Alerte Géo »
 
 > Document de référence pour la phase de validation (mémoire, chapitre « Mise en
 > œuvre et résultats »). Il décrit **quoi** mesurer, **comment**, avec quels
@@ -55,8 +55,8 @@ et app secouriste (Android), portail organisation et espace admin (web).
 
 ### 3.2 Outils de mesure (présents sur l'hôte)
 
-- `tc` / NetEm (dégradation réseau reproductible) — voir `netem.sh`.
-- `python3` + **paho-mqtt** : `pip install --user paho-mqtt` — voir
+- `tc` / NetEm (dégradation réseau reproductible), voir `netem.sh`.
+- `python3` + **paho-mqtt** : `pip install --user paho-mqtt`, voir
   `mqtt_publisher.py`, `mqtt_subscriber.py`.
 - `docker` (logs broker / backend), `adb logcat` (horodatage côté apps).
 - (Optionnel overhead) `tcpdump` ou `tshark` pour capturer la taille des trames.
@@ -81,20 +81,20 @@ scénario clé de H1) est réalisée de deux manières complémentaires :
 
 ### A. Tests fonctionnels (conformité aux besoins)
 
-**A.1 — Suites automatisées existantes** (à rejouer et consigner le nombre de
+**A.1 : Suites automatisées existantes** (à rejouer et consigner le nombre de
 tests verts) :
 
 ```bash
 # Backend (cible : 127 tests verts)
 cd ~/Documents/Memoire/alerte-geo/backend && npm test
 
-# App citoyen — tests unitaires (cible : ~42) et instrumentés (émulateur requis)
+# App citoyen : tests unitaires (cible : ~42) et instrumentés (émulateur requis)
 cd ~/StudioProjects/citoyenne
 JAVA_HOME=/snap/android-studio/225/jbr sh gradlew testDebugUnitTest
 JAVA_HOME=/snap/android-studio/225/jbr sh gradlew connectedDebugAndroidTest
 ```
 
-**A.2 — Liste de vérification manuelle** (un scénario par besoin du chapitre 3).
+**A.2 : Liste de vérification manuelle** (un scénario par besoin du chapitre 3).
 Cocher Réussi/Échoué et noter l'observation :
 
 | # | Acteur | Cas de test | Attendu | Réussi ? |
@@ -118,7 +118,7 @@ Cocher Réussi/Échoué et noter l'observation :
 
 ---
 
-### B. Tests de performance et de résilience MQTT (cœur chiffré — H1)
+### B. Tests de performance et de résilience MQTT (cœur chiffré, H1)
 
 On isole la couche MQTT (variable scientifiquement pertinente) : l'émetteur tient
 lieu de backend qui diffuse, l'abonné tient lieu d'app secouriste qui reçoit. On
@@ -128,7 +128,7 @@ mesure **taux de délivrance** et **latence** par scénario réseau et par QoS.
 
 | Sc. | Condition | Commande de dégradation |
 |-----|-----------|-------------------------|
-| S0 | Nominal (réseau sain) — *baseline* | aucune |
+| S0 | Nominal (réseau sain), *baseline* | aucune |
 | S1 | Latence 200 ms (gigue 50 ms) | `sudo ./netem.sh delay 200 50` |
 | S2 | Perte 15 % | `sudo ./netem.sh loss 15` |
 | S3 | **Coupure 10 s** (le cas de H1) | abonné `--outage-start 10 --outage-duration 10` *ou* `sudo ./netem.sh outage 10` |
@@ -142,10 +142,10 @@ garantit la livraison).
 
 ```bash
 cd ~/Documents/Memoire/alerte-geo/backend/tests/perf
-# Terminal 1 — l'abonné (secouriste) : 100 messages attendus, coupure de 10 s à t=10 s
+# Terminal 1, l'abonné (secouriste) : 100 messages attendus, coupure de 10 s à t=10 s
 python3 mqtt_subscriber.py --qos 1 --persistent --expected 100 \
         --outage-start 10 --outage-duration 10 --out S3_qos1.csv
-# Terminal 2 — l'émetteur (backend) : 100 messages, 1 toutes les 0,5 s (~50 s)
+# Terminal 2, l'émetteur (backend) : 100 messages, 1 toutes les 0,5 s (~50 s)
 python3 mqtt_publisher.py --qos 1 --count 100 --interval 0.5
 ```
 
@@ -156,7 +156,7 @@ offset_ms`) pour tracer les courbes du mémoire.
 
 **Variante « session propre »** : refaire S3 avec `--clean` au lieu de
 `--persistent` pour **montrer la perte** des messages émis pendant la coupure
-(le broker ne les met pas en file) — argument visuel fort pour justifier la
+(le broker ne les met pas en file), argument visuel fort pour justifier la
 session persistante côté app.
 
 > Répéter chaque cellule de la matrice **≥ 3 fois** et reporter la moyenne (+
@@ -188,7 +188,7 @@ adb logcat -v time | grep -iE "alerte (envoyee|creee)|notification recue"
 
 ---
 
-### D. Test d'overhead protocolaire (étaye le tableau 2.1 — point 2.6 encadrant)
+### D. Test d'overhead protocolaire (étaye le tableau 2.1)
 
 Objectif : des **ordres de grandeur mesurés** de la taille sur le fil pour un
 même message d'alerte (~120 o de charge utile JSON).
@@ -266,7 +266,7 @@ en base, donc insensible à la coupure réseau du moment.
 
 ## 7. Gabarit de collecte des résultats
 
-**B — performance/résilience** (remplir, ≥ 3 répétitions par cellule) :
+**B : performance/résilience** (remplir, ≥ 3 répétitions par cellule) :
 
 | Scénario | QoS | Session | Délivrance % | Lat. méd. (ms) | Lat. p95 (ms) | < 4 s % | Manquants |
 |----------|-----|---------|--------------|----------------|---------------|---------|-----------|
@@ -277,12 +277,12 @@ en base, donc insensible à la coupure réseau du moment.
 | S3 | 1 | propre | 81 | 1,4 | --- | 81 | 19 % |
 | S4 | 1 | persist. | 100 | 899 | 1143 | 100 | 0 |
 
-**C — bout en bout** (Δt = `POST /api/alertes` → réception MQTT par le secouriste) :
+**C : bout en bout** (Δt = `POST /api/alertes` → réception MQTT par le secouriste) :
 
 - *Pilote, même émulateur Android (citoyen + secouriste)*, 10 essais : moyenne **96,8 ms**,
   médiane 88,5 ms, écart-type 34 ms, min 66 ms, max 187 ms. Mesuré le 2026-06-19 (essais
   détaillés : 187, 107, 100, 66, 89, 97, 78, 88, 81, 75 ms). Plancher applicatif (même
-  horloge, même pile réseau virtualisée) — valeur de comparaison, pas la mesure de référence.
+  horloge, même pile réseau virtualisée), valeur de comparaison, pas la mesure de référence.
 - *Référence, deux téléphones physiques* (Samsung A23 = citoyen, Galaxy Z Fold = secouriste,
   même réseau WiFi), pilote 10 essais : moyenne **218,1 ms**, médiane 220,1 ms,
   écart-type 52,7 ms, min 121,6 ms, max 286,6 ms (décalage d'horloge mesuré entre les deux
@@ -298,18 +298,18 @@ en base, donc insensible à la coupure réseau du moment.
     min 498,1 ms, max 956,1 ms, délivrance 100 % (décalage corrigé : 261,1 ms).
   - Perte 15 % : moyenne 289,0 ms, médiane 211,6 ms, écart-type 334,6 ms, min 56,6 ms,
     max 1212,6 ms, délivrance 100 % (décalage corrigé : 268,6 ms ; traîne large par
-    retransmission TCP, pas de message perdu — cohérent avec le test B).
+    retransmission TCP, pas de message perdu, cohérent avec le test B).
 - *Coupure WiFi réelle du secouriste* (`svc wifi disable` ~10 s pendant l'émission de
   l'alerte côté citoyen, puis `svc wifi enable`), 3 répétitions : 3/3 alertes délivrées
   après reconnexion, temps de reprise (réactivation WiFi → réception du message en attente)
   de 5,49 s, 5,66 s et 5,65 s (moyenne ≈ 5,6 s). Plus long que la reprise MQTT pure du test B
   car inclut la réassociation radio réelle au point d'accès.
 
-**D — overhead** (capture tcpdump sur `lo`, charge utile JSON ~97 o) : MQTT PUBLISH QoS1
+**D : overhead** (capture tcpdump sur `lo`, charge utile JSON ~97 o) : MQTT PUBLISH QoS1
 **115 o** (+ PUBACK 4 o) vs HTTP POST requête **438 o** / réponse **1348 o**. Ratio requête
 HTTP/MQTT ≈ 3,8× ; ratio échange complet (requête+réponse vs publication+accusé) ≈ 15×.
 
-**E — spatial** : nb incidents 41 (heatmap) ; zones de risque détectées 4 (≥ 2 incidents,
+**E : spatial** : nb incidents 41 (heatmap) ; zones de risque détectées 4 (≥ 2 incidents,
 8 quartiers couverts) ; heatmap produite hors-ligne ☑ (déjà validé, cf. chapitre 6).
 
 ---
@@ -366,9 +366,9 @@ docker compose down
 
 | Section protocole | Alimente |
 |-------------------|----------|
-| A (fonctionnel) | Ch.6 — validation fonctionnelle ; confirme la conformité du ch.3 |
-| B (perf/résilience) | Ch.6 — résultats chiffrés H1 (courbes délivrance/latence par scénario et QoS) |
-| C (bout en bout) | Ch.6 — latence perçue utilisateur |
+| A (fonctionnel) | Ch.6 : validation fonctionnelle ; confirme la conformité du ch.3 |
+| B (perf/résilience) | Ch.6 : résultats chiffrés H1 (courbes délivrance/latence par scénario et QoS) |
+| C (bout en bout) | Ch.6 : latence perçue utilisateur |
 | D (overhead) | Ch.2 §tableau 2.1 (valeurs mesurées) ; ch.6 |
-| E (spatial) | Ch.6 — validation H2 ; ch.4/5 — module d'analyse spatiale |
-| 9 (limites) | Ch.6/7 — discussion critique et perspectives |
+| E (spatial) | Ch.6 : validation H2 ; ch.4/5 : module d'analyse spatiale |
+| 9 (limites) | Ch.6/7 : discussion critique et perspectives |

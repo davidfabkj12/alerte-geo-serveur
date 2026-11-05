@@ -48,7 +48,8 @@ malgré une coupure réseau ?**
 | Coupure de 10 s, QoS 1 + session persistante | **100 %** des messages livrés (0 perdu) |
 | Même coupure, session non persistante ou QoS 0 | 81 % livrés |
 | Charge : 0 à 100 utilisateurs simultanés, 3 min | 0 % d'erreur, ~57 requêtes/s, 8 100 alertes créées |
-| Bout en bout, deux vrais téléphones | ~30 essais par condition (normale, retard, perte de paquets) et 10 coupures WiFi réelles |
+| Bout en bout, deux vrais téléphones en WiFi (~30 essais par condition) | **100 %** livrés. Latence médiane : 192 ms en condition normale, 548,5 ms avec 200 ms de retard ajouté, 205 ms avec 15 % de paquets perdus |
+| Coupure WiFi réelle du téléphone secouriste, 10 essais | 10 alertes reçues sur 10, environ 5,5 s après le retour du WiFi |
 
 Détails : [`alerte-geo/backend/tests/perf/RESULTATS_MESURES.md`](alerte-geo/backend/tests/perf/RESULTATS_MESURES.md),
 [`load-tests/RESULTATS.md`](load-tests/RESULTATS.md) et le protocole terrain
@@ -97,11 +98,20 @@ docker compose up -d --build
 L'API répond sur `http://localhost:3000/api/` (port réglable avec `BACKEND_PORT`). Les
 migrations de la base s'appliquent au démarrage du serveur.
 
-Pour avoir des comptes de démonstration (interdit en production) :
+Pour avoir des comptes de démonstration, sur une installation locale uniquement :
 
 ```bash
-docker compose exec backend node src/config/init-db.js
+docker compose exec -e ALLOW_DEMO_SEED=true backend node src/config/init-db.js
 ```
+
+Le script crée `admin@alerte.cd`, `hopital@alerte.cd` (organisation), `citoyen@alerte.cd` et
+`secouriste@alerte.cd`, tous avec le mot de passe `password123`. Sans `ALLOW_DEMO_SEED`, il
+refuse de tourner, car `.env.example` met `NODE_ENV=production`. Ne le lancez jamais sur un
+serveur accessible depuis Internet.
+
+Les espaces web sont de simples pages : ouvrez `admin-web/index.html` ou
+`organisation-web/index.html` dans le navigateur. Si `BACKEND_PORT` n'est pas 3000, ajoutez
+le port à l'adresse, par exemple `index.html?port=3005`.
 
 ## Mettre en production
 
@@ -146,7 +156,8 @@ faille de sécurité, suivez [SECURITY.md](SECURITY.md) et ne la publiez pas.
 
 ## Note sur la méthode
 
-J'ai conçu ce système, choisi son architecture et fait les mesures sur le terrain. Pour
+J'ai conçu ce système, choisi son architecture et mené les mesures, y compris sur deux vrais
+téléphones. Pour
 écrire une partie du code, des tests et de la documentation, je me suis aidé d'outils d'IA ;
 tout a été relu, testé et vérifié par moi.
 

@@ -1,4 +1,4 @@
-# Configuration du broker MQTT — local (Mosquitto) ou en ligne (HiveMQ Cloud)
+# Configuration du broker MQTT : local (Mosquitto) ou en ligne (HiveMQ Cloud)
 
 Le système peut tourner sur **deux modes** sans changer une ligne de code, juste
 par configuration. Par défaut tout pointe sur le **Mosquitto local** (rien à
@@ -29,7 +29,7 @@ BACKEND_PORT=3005
 ```
 
 Puis : `cd ~/Documents/Memoire && docker compose up -d backend`
-(au démarrage, le backend logue `MQTT connecté — mqtts://…hivemq.cloud:8883`).
+(au démarrage, le backend journalise la connexion MQTT avec l'adresse `mqtts://…hivemq.cloud:8883`).
 Si le code de `mqtt.js` a change, rebuild l'image : `docker compose up -d --build backend`.
 Note : la 1re poignee TLS vers HiveMQ peut prendre ~10 s ; `connectTimeout` est
 regle a 30 s pour eviter un faux « connack timeout » au demarrage.

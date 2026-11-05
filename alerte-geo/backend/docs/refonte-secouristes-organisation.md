@@ -1,4 +1,4 @@
-# Refonte secouristes — modèle « maison mère » (organisations)
+# Refonte secouristes : modèle « maison mère » (organisations)
 
 > Statut : conception validée le 2026-06-04. Implémentation par phases.
 
@@ -6,8 +6,8 @@
 
 Le champ `secouristes.organisation` est un simple `VARCHAR(200)` (texte libre) :
 il n'existe aucune entité « organisation », aucune responsabilité, aucune gestion.
-Le secouriste s'auto-inscrit puis l'admin le certifie individuellement sur pièces —
-peu réaliste et peu scalable.
+Le secouriste s'auto-inscrit puis l'admin le certifie individuellement sur pièces,
+ce qui est peu réaliste et peu scalable.
 
 ## Cible
 
@@ -64,7 +64,7 @@ AND s.position IS NOT NULL AND $type_incident = ANY(o.domaines)`.
 ## Provisioning des identifiants
 
 Mot de passe aléatoire généré, hashé bcrypt, renvoyé **en clair une fois** dans la
-réponse de création (l'org le communique — pas d'email/SMS). `reset-mdp` pour régénérer.
+réponse de création (l'org le communique, pas d'email/SMS). `reset-mdp` pour régénérer.
 
 ## Migration `003_organisations.sql` (idempotente)
 

@@ -1,4 +1,4 @@
-# Résultats des tests de charge — Alerte Géo
+# Résultats des tests de charge : Alerte Géo
 
 > Matière première pour le chapitre « performances / passage à l'échelle » du
 > mémoire. Mesures réalisées sur la pile Docker locale (`docker-compose`).
@@ -34,10 +34,10 @@ nPerf (couverture Lubumbashi) ; Opensignal 2025.
 - Outil : **k6** (exécuté en conteneur, réseau `memoire_default`).
 - Backend, PostgreSQL/PostGIS et Mosquitto conteneurisés (`docker-compose`).
 - Scénarios :
-  - `k6/load.js` — montée en charge 0→100 VUs (≈ utilisateurs simultanés), mix
+  - `k6/load.js` : montée en charge 0→100 VUs (≈ utilisateurs simultanés), mix
     70 % création d'alerte / 20 % lecture citoyen / 10 % stats admin.
-  - `k6/bench.js` — charge constante, 100 % création d'alerte (chemin lourd).
-  - `bench-recherche.js` — micro-benchmark **isolé** des deux stratégies de
+  - `k6/bench.js` : charge constante, 100 % création d'alerte (chemin lourd).
+  - `bench-recherche.js` : micro-benchmark **isolé** des deux stratégies de
     recherche du plus proche secouriste (sans le reste du chemin).
 
 ## 3. Robustesse sous charge (load.js, 0→100 VUs, 3 min)
@@ -67,7 +67,7 @@ par la mesure :
   40–100 VUs) **et surtout de l'écriture en éventail des notifications** :
   `creerAlerte` insère **une ligne de notification par secouriste en service**
   (`INSERT … SELECT … WHERE statut='en_service'`). Avec 500 secouristes, chaque
-  alerte écrit 500 lignes — la table avait accumulé **~1,3 M de lignes**.
+  alerte écrit 500 lignes : la table avait accumulé **~1,3 M de lignes**.
 
 > Augmenter `DB_POOL_MAX` de 10 → 30 a **dégradé** les résultats (plus de
 > contention côté PostgreSQL) : ce n'est pas le bon levier.
@@ -102,7 +102,7 @@ au niveau API** tant que le fan-out des notifications domine le coût.
    - Cohérent avec le contexte : un message broker = bien moins de trafic et
      d'écritures qu'une diffusion ligne par ligne.
 2. **Adopter la stratégie `sql`** (`STRATEGIE_RECHERCHE=sql`) pour la recherche du
-   plus proche secouriste — gratuit, robuste à l'échelle.
+   plus proche secouriste, gratuit, robuste à l'échelle.
 3. **Purge/rétention** des `notifications` et `historique_incidents` (TTL,
    archivage) pour éviter le gonflement de la table.
 4. Laisser `DB_POOL_MAX` à 10 (le monter n'aide pas ici) ; revoir après (1).

@@ -1,4 +1,4 @@
-# Résultats des mesures — campagne du 2026-06-11
+# Résultats des mesures : campagne du 2026-06-11
 
 Banc d'essai : broker Mosquitto local (`eclipse-mosquitto:2`, `127.0.0.1:1883`,
 `allow_anonymous`), scripts `mqtt_publisher.py` / `mqtt_subscriber.py` exécutés dans un
@@ -12,12 +12,12 @@ conteneur Python (paho-mqtt 2.1.0) en réseau hôte. Coupure réseau simulée **
 > radio absolue. Les scénarios NetEm dégradés (latence/perte) et la mesure d'overhead
 > exigent `sudo` (non disponible en exécution automatique) ; à compléter manuellement.
 
-## Test A.1 — Suite fonctionnelle backend (Jest)
+## Test A.1 : Suite fonctionnelle backend (Jest)
 
 `NODE_ENV=test`, base isolée `alerte_geo_test`. **128 tests verts / 128, 13 suites**
 (43,2 s).
 
-## Test B — Performance et résilience MQTT (H1)
+## Test B : Performance et résilience MQTT (H1)
 
 Coupure de 10 s déclenchée à t=10 s après le premier message.
 
@@ -33,7 +33,7 @@ message dans `resultats/`).
 
 ### Lecture
 
-- **H1-a (délivrance ≥ 95 %, QoS 1 persistant, S3) : ATTEINT — 100 %.** Aucun des
+- **H1-a (délivrance ≥ 95 %, QoS 1 persistant, S3) : ATTEINT, 100 %.** Aucun des
   ~20 messages émis pendant la coupure n'est perdu : le broker les met en file et les
   livre à la reconnexion.
 - **H1-b (≥ 95 % en < 4 s) : ATTEINT hors fenêtre de coupure** (les 80 messages émis hors
@@ -42,7 +42,7 @@ message dans `resultats/`).
   durée résiduelle de la coupure (jusqu'à ~9,5 s). Ce report est inévitable : un terminal
   hors-ligne ne peut rien recevoir avant de revenir en ligne. C'est le prix de la
   garantie de livraison, pas un échec du transport.
-- **H1-c (latence médiane S0 < 1 s) : ATTEINT — 1,4 ms** (plancher loopback).
+- **H1-c (latence médiane S0 < 1 s) : ATTEINT, 1,4 ms** (plancher loopback).
 - **Justification des choix de conception (contraste) :** seule la combinaison
   **QoS 1 + session persistante** ne perd aucun message (100 %). En session propre, le
   broker ne met rien en file pendant l'absence du client → 81 % (perte des ~19 messages de
@@ -50,7 +50,7 @@ message dans `resultats/`).
   messages en file → 81 %. Ces deux contre-exemples démontrent pourquoi les applications
   utilisent QoS 1 avec session persistante pour le flux critique.
 
-## Test E — Analyse spatiale (H2)
+## Test E : Analyse spatiale (H2)
 
 Endpoints admin (`/api/spatial/*`) interrogés sur la base consolidée
 (`historique_incidents`, ~40 incidents de démonstration sur 8 quartiers de Lubumbashi) :
@@ -67,7 +67,7 @@ du réseau).
 
 - **B / scénarios NetEm** S1 (latence 200 ms), S2 (perte 15 %), S4 (combiné) :
   `sudo ./netem.sh ...` requis.
-- **D — overhead** (taille sur le fil MQTT vs HTTP) : `sudo tcpdump` requis.
-- **C — bout en bout** avec les deux applications : nécessite deux émulateurs simultanés.
-- **A.2** — liste de vérification fonctionnelle manuelle.
+- **D : overhead** (taille sur le fil MQTT vs HTTP) : `sudo tcpdump` requis.
+- **C : bout en bout** avec les deux applications : nécessite deux émulateurs simultanés.
+- **A.2** : liste de vérification fonctionnelle manuelle.
 </content>

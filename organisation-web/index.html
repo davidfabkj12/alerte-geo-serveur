@@ -285,11 +285,11 @@
 </div>
 
 <script>
-// ⚠️ Port REST du backend. Sur cette machine de dev le backend est exposé sur 3005
-// (3000 occupé). Adapter si besoin (admin-web pointe historiquement sur 3000).
-// Servie par Caddy (production) : même origine que l'API → chemin relatif.
-// Ouverte comme fichier local (dev) : backend Docker de dev.
-const API = location.protocol === 'file:' ? 'http://localhost:3005/api' : '/api';
+// Servie par Caddy (production) : même origine que l'API, donc chemin relatif.
+// Ouverte comme fichier local (dev) : port 3000, ou ?port=... si BACKEND_PORT diffère.
+const API = location.protocol === 'file:'
+  ? `http://localhost:${new URLSearchParams(location.search).get('port') || 3000}/api`
+  : '/api';
 const DOMAINES = ['medical','securite','incendie','accident','autre'];
 const DOC_LABELS = { licence:'Licence', agrement:'Agrément', autre:'Autre', piece_identite:'Pièce d\'identité', certificat_secourisme:'Certificat' };
 
