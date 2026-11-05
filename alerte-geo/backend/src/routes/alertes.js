@@ -24,7 +24,10 @@ const creerAlerteRules = [
     .optional()
     .isString()
     .isLength({ max: 500 })
-    .withMessage('Description trop longue (max 500 chars)')
+    .withMessage('Description trop longue (max 500 chars)'),
+  // SOS rejouable (envoi hors ligne) : clé tirée par l'app, heure du SOS sur le téléphone.
+  body('cle_client').optional().isUUID().withMessage('Clé d\'alerte invalide'),
+  body('declenchee_at').optional().isISO8601().withMessage('Heure de déclenchement invalide')
 ]
 
 const statutRules = [
@@ -44,17 +47,21 @@ router.post(
   validate,
   async (req, res, next) => {
     try {
-      const { type_incident, latitude, longitude, description } = req.body
+      const { type_incident, latitude, longitude, description, cle_client, declenchee_at } = req.body
       const result = await alerteService.creerAlerte({
         citoyenId:    req.user.id,
         typeIncident: type_incident,
         latitude:     parseFloat(latitude),
         longitude:    parseFloat(longitude),
-        description
+        description,
+        cleClient:    cle_client,
+        declencheeAt: declenchee_at
       })
-      res.status(201).json({
+      // Rejeu d'une alerte déjà reçue (réponse perdue lors d'une coupure) : 200 et
+      // l'alerte existante, sans nouveau dispatch.
+      res.status(result.rejouee ? 200 : 201).json({
         success: true,
-        message: 'Alerte créée et diffusée',
+        message: result.rejouee ? 'Alerte déjà reçue' : 'Alerte créée et diffusée',
         data:    result
       })
     } catch (err) {

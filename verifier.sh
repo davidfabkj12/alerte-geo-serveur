@@ -8,9 +8,11 @@ cd "$(dirname "$0")"
 
 RESEAU=verif-alerte-geo-$$
 BASE=verif-postgis-$$
+IMAGE=alerte-geo-backend:verif-$$
 nettoyer() {
   docker rm -f "$BASE" >/dev/null 2>&1 || true
   docker network rm "$RESEAU" >/dev/null 2>&1 || true
+  docker rmi "$IMAGE" >/dev/null 2>&1 || true   # l'image ne sert qu'à vérifier le build
 }
 trap nettoyer EXIT
 
@@ -23,7 +25,7 @@ env "${VARS[@]}" docker compose --env-file /dev/null -f docker-compose.yml -f do
 echo "OK"
 
 etape "Image du backend"
-docker build -q -t alerte-geo-backend:verif alerte-geo/backend >/dev/null
+docker build -q -t "$IMAGE" alerte-geo/backend >/dev/null
 echo "OK"
 
 etape "Base de test jetable (PostGIS)"

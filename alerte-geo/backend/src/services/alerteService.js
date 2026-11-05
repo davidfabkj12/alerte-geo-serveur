@@ -346,7 +346,31 @@ async function expirerPropositions() {
  * Crée une nouvelle alerte
  * Enregistre en BDD, publie via MQTT, notifie les proches
  */
-async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, description }) {
+/**
+ * Heure du SOS sur le téléphone, retenue seulement si elle est plausible : horloge
+ * d'un téléphone parfois fausse, et un SOS mis en attente plus de 24 h n'a plus de
+ * sens. Hors de [maintenant - 24 h, maintenant + 5 min] : ignorée (null).
+ */
+function heureDeclenchementPlausible(declencheeAt) {
+  if (!declencheeAt) return null
+  const t = new Date(declencheeAt).getTime()
+  if (Number.isNaN(t)) return null
+  const maintenant = Date.now()
+  if (t > maintenant + 5 * 60 * 1000 || t < maintenant - 24 * 3600 * 1000) return null
+  return new Date(t)
+}
+
+/** Alerte déjà créée avec cette clé client (rejeu après une réponse perdue). */
+async function alerteDejaRecue(citoyenProfilId, cleClient) {
+  if (!cleClient) return null
+  return db.oneOrNone(`
+    SELECT id, citoyen_id, type_incident, statut, latitude, longitude, description, created_at
+    FROM alertes
+    WHERE citoyen_id = $1 AND cle_client = $2
+  `, [citoyenProfilId, cleClient])
+}
+
+async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, description, cleClient, declencheeAt }) {
 
   // Récupérer l'id citoyen + son identité (pour la notification aux proches)
   const citoyen = await db.oneOrNone(
@@ -361,6 +385,12 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
     err.status = 404
     throw err
   }
+
+  // SOS rejoué par l'app (la réponse à la première tentative s'est perdue) : on
+  // renvoie l'alerte déjà créée, sans nouveau dispatch. Vérifié AVANT la règle
+  // « une seule alerte active », que cette même alerte ferait échouer.
+  const dejaRecue = await alerteDejaRecue(citoyen.id, cleClient)
+  if (dejaRecue) return { alerte: dejaRecue, secouriste: null, rejouee: true }
 
   // Une seule alerte active à la fois : on refuse d'en créer une nouvelle tant
   // que le citoyen en a déjà une non terminée (ni clôturée ni annulée), quel que
@@ -385,22 +415,31 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
   // le second, traduit lui aussi en 409.
   const alerte = await db.one(`
     INSERT INTO alertes
-      (citoyen_id, type_incident, statut, localisation, latitude, longitude, description)
+      (citoyen_id, type_incident, statut, localisation, latitude, longitude, description,
+       cle_client, declenchee_at)
     VALUES
       ($1, $2, 'en_attente',
        ST_SetSRID(ST_MakePoint($4, $3), 4326),
-       $3, $4, $5)
+       $3, $4, $5, $6, $7)
     RETURNING
       id, citoyen_id, type_incident, statut,
       latitude, longitude, description, created_at
-  `, [citoyen.id, typeIncident, latitude, longitude, description || null]).catch(err => {
-    if (err.code === '23505' && err.constraint === 'idx_alertes_une_active_par_citoyen') {
+  `, [citoyen.id, typeIncident, latitude, longitude, description || null,
+      cleClient || null, heureDeclenchementPlausible(declencheeAt)]).catch(async err => {
+    if (err.code !== '23505') throw err
+    // Deux tentatives du même SOS arrivées en même temps : la seconde viole l'un
+    // des deux index uniques (selon l'ordre de vérification de PostgreSQL) et
+    // retrouve la première.
+    const premiere = await alerteDejaRecue(citoyen.id, cleClient)
+    if (premiere) return { rejouee: premiere }
+    if (err.constraint === 'idx_alertes_une_active_par_citoyen') {
       const doublon = new Error(MESSAGE_DEJA_ACTIVE)
       doublon.status = 409
       throw doublon
     }
     throw err
   })
+  if (alerte.rejouee) return { alerte: alerte.rejouee, secouriste: null, rejouee: true }
 
   // Doublon géographique : un secouriste est-il déjà en intervention sur une
   // alerte active du même type, à proximité (RAYON_DOUBLON_M) ? Cas typique :
@@ -813,7 +852,7 @@ async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
     SELECT
       a.id, a.type_incident, a.statut,
       a.latitude, a.longitude, a.description,
-      a.created_at, a.prise_en_charge_at, a.cloture_at, a.escaladee_at,
+      a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at, a.escaladee_at,
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
       u.telephone AS citoyen_telephone
@@ -834,7 +873,7 @@ async function getAlerteById(id) {
     SELECT
       a.id, a.type_incident, a.statut,
       a.latitude, a.longitude, a.description,
-      a.created_at, a.prise_en_charge_at, a.cloture_at,
+      a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at,
       a.rapport_texte, a.rapport_at,
       (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,
       u.nom      AS citoyen_nom,

@@ -129,7 +129,11 @@ CREATE TABLE alertes (
   -- signalent le même événement). Un seul secouriste sert tout le groupe.
   alerte_liee_id    UUID REFERENCES alertes(id),
   -- Aucun secouriste disponible dans le rayon : date de l'escalade (migration 011)
-  escaladee_at      TIMESTAMPTZ
+  escaladee_at      TIMESTAMPTZ,
+  -- SOS envoyé hors ligne puis rejoué (migration 013) : clé tirée par l'app (une
+  -- même alerte n'est jamais créée deux fois) et heure du SOS sur le téléphone.
+  cle_client        UUID,
+  declenchee_at     TIMESTAMPTZ
 );
 CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
 
@@ -213,6 +217,9 @@ CREATE INDEX idx_tentatives_ouvertes
 CREATE UNIQUE INDEX idx_alertes_une_active_par_citoyen
   ON alertes (citoyen_id)
   WHERE statut NOT IN ('cloture', 'annulee');
+CREATE UNIQUE INDEX idx_alertes_cle_client
+  ON alertes (citoyen_id, cle_client)
+  WHERE cle_client IS NOT NULL;
 CREATE INDEX idx_utilisateurs_nom_trgm    ON utilisateurs USING GIN (nom gin_trgm_ops);
 CREATE INDEX idx_utilisateurs_prenom_trgm ON utilisateurs USING GIN (prenom gin_trgm_ops);
 
