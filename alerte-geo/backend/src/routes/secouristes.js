@@ -154,7 +154,7 @@ router.get(
       const alertes = await db.manyOrNone(
         `SELECT
            a.id, a.type_incident, a.statut,
-           a.latitude, a.longitude, a.description,
+           a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
            a.created_at, a.prise_en_charge_at,
            u.nom AS citoyen_nom, u.prenom AS citoyen_prenom,
            u.telephone AS citoyen_telephone
@@ -186,6 +186,7 @@ router.get(
         `SELECT
            t.id AS tentative_id, t.distance_metres, t.created_at AS proposee_at,
            a.id AS alerte_id, a.type_incident, a.latitude, a.longitude, a.description,
+           a.precision_m, a.position_at,
            (SELECT COUNT(*)::int FROM tentatives_attribution t2
              WHERE t2.alerte_id = a.id
                AND t2.statut IN ('declinee', 'expiree')) AS refus_precedents
@@ -244,7 +245,7 @@ router.get(
       const alertes = await db.manyOrNone(
         `SELECT
            a.id, a.type_incident, a.statut,
-           a.latitude, a.longitude, a.description,
+           a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
            a.created_at, a.prise_en_charge_at, a.cloture_at,
            a.rapport_texte, a.rapport_at,
            (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,

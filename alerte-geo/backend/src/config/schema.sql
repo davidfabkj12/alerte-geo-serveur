@@ -133,7 +133,11 @@ CREATE TABLE alertes (
   -- SOS envoyé hors ligne puis rejoué (migration 013) : clé tirée par l'app (une
   -- même alerte n'est jamais créée deux fois) et heure du SOS sur le téléphone.
   cle_client        UUID,
-  declenchee_at     TIMESTAMPTZ
+  declenchee_at     TIMESTAMPTZ,
+  -- Précision (mètres) et heure de la position envoyée avec le SOS (migration 014) :
+  -- NULL si l'application ne les transmet pas.
+  precision_m       REAL CHECK (precision_m >= 0),
+  position_at       TIMESTAMPTZ
 );
 CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
 

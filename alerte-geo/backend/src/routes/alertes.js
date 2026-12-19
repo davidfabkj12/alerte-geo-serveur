@@ -27,7 +27,10 @@ const creerAlerteRules = [
     .withMessage('Description trop longue (max 500 chars)'),
   // SOS rejouable (envoi hors ligne) : clé tirée par l'app, heure du SOS sur le téléphone.
   body('cle_client').optional().isUUID().withMessage('Clé d\'alerte invalide'),
-  body('declenchee_at').optional().isISO8601().withMessage('Heure de déclenchement invalide')
+  body('declenchee_at').optional().isISO8601().withMessage('Heure de déclenchement invalide'),
+  // Qualité de la position : rayon d'incertitude en mètres et heure de la mesure.
+  body('precision_m').optional().isFloat({ min: 0, max: 100000 }).withMessage('Précision de position invalide'),
+  body('position_at').optional().isISO8601().withMessage('Heure de position invalide')
 ]
 
 const statutRules = [
@@ -47,7 +50,9 @@ router.post(
   validate,
   async (req, res, next) => {
     try {
-      const { type_incident, latitude, longitude, description, cle_client, declenchee_at } = req.body
+      const {
+        type_incident, latitude, longitude, description, cle_client, declenchee_at, precision_m, position_at
+      } = req.body
       const result = await alerteService.creerAlerte({
         citoyenId:    req.user.id,
         typeIncident: type_incident,
@@ -55,7 +60,9 @@ router.post(
         longitude:    parseFloat(longitude),
         description,
         cleClient:    cle_client,
-        declencheeAt: declenchee_at
+        declencheeAt: declenchee_at,
+        precisionM:   precision_m === undefined ? null : parseFloat(precision_m),
+        positionAt:   position_at
       })
       // Rejeu d'une alerte déjà reçue (réponse perdue lors d'une coupure) : 200 et
       // l'alerte existante, sans nouveau dispatch.
