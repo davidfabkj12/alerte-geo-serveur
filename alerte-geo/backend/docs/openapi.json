@@ -1,0 +1,3619 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "API Alerte Géo (Lushisure)",
+    "version": "1.0.0",
+    "description": "API du serveur Alerte Géo : SOS géolocalisés, attribution aux secouristes, organisations de secours et proches.\n\nToutes les réponses JSON suivent l'enveloppe `{ success, message, data }`. Les erreurs de validation renvoient 400 avec `errors: [{ field, message }]`.\n\nLe temps réel (propositions aux secouristes, suivi par le citoyen et ses proches) passe par MQTT et n'est pas décrit ici.\n\nLes objets décrits comme « objet libre » ne sont pas encore détaillés : leur forme se lit dans `src/routes` et `src/services`.",
+    "license": {
+      "name": "AGPL-3.0",
+      "url": "https://www.gnu.org/licenses/agpl-3.0.html"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Développement local"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Configuration"
+    },
+    {
+      "name": "Authentification"
+    },
+    {
+      "name": "Alertes"
+    },
+    {
+      "name": "Secouristes"
+    },
+    {
+      "name": "Organisations"
+    },
+    {
+      "name": "Proches"
+    },
+    {
+      "name": "Analyse spatiale"
+    },
+    {
+      "name": "Utilisateurs"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "État du service et de ses dépendances",
+        "tags": [
+          "Configuration"
+        ],
+        "description": "Hors du préfixe `/api`. 200 si la base répond, 503 sinon.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service opérationnel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "checks": {
+                      "type": "object",
+                      "properties": {
+                        "database": {
+                          "type": "string",
+                          "enum": [
+                            "up",
+                            "down"
+                          ]
+                        },
+                        "mqtt": {
+                          "type": "string",
+                          "enum": [
+                            "up",
+                            "down"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Base de données injoignable"
+          }
+        }
+      }
+    },
+    "/api/config/urgence": {
+      "get": {
+        "summary": "Numéros d'urgence du déploiement",
+        "tags": [
+          "Configuration"
+        ],
+        "description": "Lus dans la variable `NUMEROS_URGENCE` (JSON). Liste vide si elle est absente : aucun numéro n'est codé en dur.\n\nTout utilisateur connecté.",
+        "responses": {
+          "200": {
+            "description": "Numéros d'urgence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "numeros": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "libelle": {
+                                    "type": "string"
+                                  },
+                                  "numero": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "summary": "Inscription d'un citoyen",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Seule l'inscription citoyen est ouverte : les secouristes sont créés par leur organisation. Limite de débit dédiée.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nom": {
+                    "type": "string"
+                  },
+                  "prenom": {
+                    "type": "string"
+                  },
+                  "telephone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{9,15}$",
+                    "example": "+243970000000"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "citoyen"
+                    ]
+                  }
+                },
+                "required": [
+                  "nom",
+                  "prenom",
+                  "telephone",
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Compte créé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Session"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Connexion",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Renvoie un jeton JWT à placer dans l'en-tête `Authorization: Bearer …`. Limite de débit dédiée.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connecté",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Session"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          }
+        }
+      }
+    },
+    "/api/auth/mqtt": {
+      "get": {
+        "summary": "Identifiants MQTT personnels",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Tout utilisateur connecté.",
+        "responses": {
+          "200": {
+            "description": "Identifiants MQTT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "summary": "Profil de l'utilisateur connecté",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Tout utilisateur connecté.",
+        "responses": {
+          "200": {
+            "description": "Profil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Utilisateur"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          }
+        }
+      }
+    },
+    "/api/alertes": {
+      "post": {
+        "summary": "Déclencher un SOS",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Crée l'alerte et la propose au secouriste disponible le plus proche (MQTT). Rejouable sans doublon avec `cle_client` : un rejeu renvoie 200 et l'alerte existante. Une seule alerte active par citoyen (409 sinon). Limite de débit : 10 alertes par 15 minutes.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NouvelleAlerte"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Alerte créée et diffusée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ResultatAlerte"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Rejeu d'une alerte déjà reçue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ResultatAlerte"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      },
+      "get": {
+        "summary": "Lister toutes les alertes",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Contient l'identité et le téléphone des citoyens.\n\nRôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "statut",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en_attente",
+                "en_cours",
+                "en_route",
+                "sur_place",
+                "cloture",
+                "annulee"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alertes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AlerteDetail"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/alertes/mes-alertes": {
+      "get": {
+        "summary": "Alertes du citoyen connecté",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Inclut le secouriste assigné (même forme que dans les notifications MQTT) et l'indicateur `escaladee` (aucun secouriste disponible pour l'instant).\n\nTout utilisateur connecté.",
+        "responses": {
+          "200": {
+            "description": "Alertes du citoyen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}": {
+      "get": {
+        "summary": "Détail d'une alerte",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Réservé au citoyen auteur, au secouriste assigné ou à qui l'alerte est proposée, et à l'administrateur. Un tiers reçoit 404, comme pour une alerte inexistante.\n\nTout utilisateur connecté.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alerte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/AlerteDetail"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/statut": {
+      "patch": {
+        "summary": "Changer le statut d'une intervention",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Rôles autorisés : `secouriste`, `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "statut": {
+                    "type": "string",
+                    "enum": [
+                      "en_cours",
+                      "en_route",
+                      "sur_place",
+                      "cloture",
+                      "annulee"
+                    ]
+                  }
+                },
+                "required": [
+                  "statut"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Statut mis à jour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/repondre": {
+      "patch": {
+        "summary": "Accepter ou décliner une proposition",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Rôles autorisés : `secouriste`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "accepter",
+                      "decliner"
+                    ]
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Réponse enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/annuler": {
+      "patch": {
+        "summary": "Annuler son alerte",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Seulement tant qu'aucun secouriste ne l'a prise en charge (statut `en_attente`).\n\nRôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alerte annulée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/rapport": {
+      "post": {
+        "summary": "Déposer le rapport d'intervention",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Texte et/ou PDF (5 Mo au plus). Le secouriste doit être assigné à l'alerte.\n\nRôles autorisés : `secouriste`, `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "texte": {
+                    "type": "string",
+                    "maxLength": 5000
+                  },
+                  "fichier": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "PDF uniquement"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rapport enregistré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/rapport/fichier": {
+      "get": {
+        "summary": "Télécharger le PDF du rapport",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Rôles autorisés : `secouriste`, `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fichier PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes/statut": {
+      "patch": {
+        "summary": "Changer sa disponibilité",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Rôles autorisés : `secouriste`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "statut": {
+                    "type": "string",
+                    "enum": [
+                      "en_service",
+                      "hors_service",
+                      "en_intervention"
+                    ]
+                  }
+                },
+                "required": [
+                  "statut"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Statut mis à jour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes/position": {
+      "patch": {
+        "summary": "Envoyer sa position",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Rôles autorisés : `secouriste`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  }
+                },
+                "required": [
+                  "latitude",
+                  "longitude"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Position enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes/proches": {
+      "get": {
+        "summary": "Secouristes à proximité",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Secouristes disponibles, triés par distance.\n\nRôles autorisés : `admin`, `secouriste`.",
+        "responses": {
+          "200": {
+            "description": "Secouristes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          }
+        },
+        "parameters": [
+          {
+            "name": "latitude",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "longitude",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "rayon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 10000
+            },
+            "description": "Rayon de recherche en mètres"
+          }
+        ]
+      }
+    },
+    "/api/secouristes/mes-alertes": {
+      "get": {
+        "summary": "Interventions en cours du secouriste",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Rôles autorisés : `secouriste`.",
+        "responses": {
+          "200": {
+            "description": "Interventions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AlerteDetail"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes/mes-propositions": {
+      "get": {
+        "summary": "Propositions en attente de réponse",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Seul moyen de retrouver une alerte proposée avant qu'elle ne soit acceptée (notification manquée, application relancée).\n\nRôles autorisés : `secouriste`.",
+        "responses": {
+          "200": {
+            "description": "Propositions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Proposition"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes/moi": {
+      "get": {
+        "summary": "Profil du secouriste connecté",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Rôles autorisés : `secouriste`.",
+        "responses": {
+          "200": {
+            "description": "Profil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes/mon-historique": {
+      "get": {
+        "summary": "Interventions terminées du secouriste",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Rôles autorisés : `secouriste`.",
+        "responses": {
+          "200": {
+            "description": "Historique",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AlerteDetail"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/secouristes": {
+      "get": {
+        "summary": "Lister les secouristes",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "statut",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en_service",
+                "hors_service",
+                "en_intervention"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Secouristes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/register": {
+      "post": {
+        "summary": "Inscription d'une organisation de secours",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "L'organisation reste `en_attente` jusqu'à sa vérification par un administrateur. Limite de débit dédiée.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nom": {
+                    "type": "string",
+                    "description": "Raison sociale"
+                  },
+                  "telephone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{9,15}$",
+                    "example": "+243970000000"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "etatique",
+                      "prive"
+                    ]
+                  },
+                  "domaines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "medical",
+                        "securite",
+                        "incendie",
+                        "accident",
+                        "autre"
+                      ]
+                    }
+                  },
+                  "adresse": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "nom",
+                  "telephone",
+                  "email",
+                  "password",
+                  "domaines"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Organisation créée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          }
+        }
+      }
+    },
+    "/api/organisations": {
+      "get": {
+        "summary": "Lister les organisations",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "statut",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en_attente",
+                "verifie",
+                "rejete"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Organisations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/{id}/verifier": {
+      "patch": {
+        "summary": "Vérifier ou rejeter une organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "verifie",
+                      "rejete"
+                    ]
+                  },
+                  "motif": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Décision enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/moi": {
+      "get": {
+        "summary": "Profil de l'organisation connectée",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "responses": {
+          "200": {
+            "description": "Organisation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/documents": {
+      "post": {
+        "summary": "Déposer un document justificatif",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "PDF, JPEG ou PNG, 5 Mo au plus.\n\nRôles autorisés : `organisation`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type_document": {
+                    "type": "string",
+                    "enum": [
+                      "licence",
+                      "agrement",
+                      "autre"
+                    ]
+                  },
+                  "fichier": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "type_document",
+                  "fichier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Document enregistré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/mes-documents": {
+      "get": {
+        "summary": "Documents de l'organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "responses": {
+          "200": {
+            "description": "Documents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/mes-secouristes": {
+      "get": {
+        "summary": "Secouristes de l'organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "responses": {
+          "200": {
+            "description": "Secouristes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/secouristes": {
+      "post": {
+        "summary": "Créer un compte secouriste",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nom": {
+                    "type": "string"
+                  },
+                  "prenom": {
+                    "type": "string"
+                  },
+                  "telephone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{9,15}$",
+                    "example": "+243970000000"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                },
+                "required": [
+                  "nom",
+                  "prenom",
+                  "telephone",
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Secouriste créé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/secouristes/{id}": {
+      "patch": {
+        "summary": "Modifier un secouriste de l'organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actif": {
+                    "type": "boolean"
+                  },
+                  "statut": {
+                    "type": "string",
+                    "enum": [
+                      "en_service",
+                      "hors_service",
+                      "en_intervention"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Secouriste modifié",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Retirer un secouriste de l'organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Secouriste retiré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/secouristes/{id}/reset-mdp": {
+      "post": {
+        "summary": "Réinitialiser le mot de passe d'un secouriste",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mot de passe réinitialisé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/secouristes/{id}/horaires": {
+      "get": {
+        "summary": "Horaires de service d'un secouriste",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Horaires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      },
+      "post": {
+        "summary": "Ajouter un créneau de service",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jour_semaine": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6,
+                    "description": "0 = dimanche"
+                  },
+                  "heure_debut": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "example": "08:00"
+                  },
+                  "heure_fin": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "example": "16:00"
+                  }
+                },
+                "required": [
+                  "jour_semaine",
+                  "heure_debut",
+                  "heure_fin"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Créneau ajouté",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/secouristes/{id}/horaires/{horaireId}": {
+      "delete": {
+        "summary": "Supprimer un créneau de service",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          },
+          {
+            "name": "horaireId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant du créneau (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Créneau supprimé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/secouristes/{id}/tentatives": {
+      "get": {
+        "summary": "Propositions faites à un secouriste (audit)",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `organisation`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tentatives d'attribution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/documents/{docId}/fichier": {
+      "get": {
+        "summary": "Télécharger un document d'organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "docId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant du document (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fichier",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/organisations/{id}/documents": {
+      "get": {
+        "summary": "Documents d'une organisation",
+        "tags": [
+          "Organisations"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Documents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/proches": {
+      "get": {
+        "summary": "Mon réseau de proches",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Rôles autorisés : `citoyen`.",
+        "responses": {
+          "200": {
+            "description": "Proches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      },
+      "post": {
+        "summary": "Inviter un proche",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Fournir soit `email`, soit `utilisateur_id`, pas les deux.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "utilisateur_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Invitation envoyée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/proches/recherche": {
+      "get": {
+        "summary": "Rechercher un citoyen à inviter",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Citoyens trouvés",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/proches/invitations": {
+      "get": {
+        "summary": "Invitations reçues",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Rôles autorisés : `citoyen`.",
+        "responses": {
+          "200": {
+            "description": "Invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/proches/{id}": {
+      "patch": {
+        "summary": "Répondre à une invitation",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reponse": {
+                    "type": "string",
+                    "enum": [
+                      "accepte",
+                      "refuse"
+                    ]
+                  }
+                },
+                "required": [
+                  "reponse"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Réponse enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Retirer un proche",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proche retiré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/spatial/incidents": {
+      "get": {
+        "summary": "Incidents géolocalisés",
+        "tags": [
+          "Analyse spatiale"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "responses": {
+          "200": {
+            "description": "Incidents géolocalisés",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/spatial/chaleur": {
+      "get": {
+        "summary": "Carte de chaleur des incidents",
+        "tags": [
+          "Analyse spatiale"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "responses": {
+          "200": {
+            "description": "Carte de chaleur des incidents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/spatial/zones-risque": {
+      "get": {
+        "summary": "Zones à risque",
+        "tags": [
+          "Analyse spatiale"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "responses": {
+          "200": {
+            "description": "Zones à risque",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/spatial/stats": {
+      "get": {
+        "summary": "Statistiques",
+        "tags": [
+          "Analyse spatiale"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "responses": {
+          "200": {
+            "description": "Statistiques",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/utilisateurs": {
+      "get": {
+        "summary": "Lister les utilisateurs",
+        "tags": [
+          "Utilisateurs"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "citoyen",
+                "secouriste",
+                "organisation",
+                "admin"
+              ]
+            }
+          },
+          {
+            "name": "actif",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "recherche",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Nom, prénom ou email"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Utilisateurs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Utilisateur"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/utilisateurs/{id}/statut": {
+      "patch": {
+        "summary": "Suspendre ou réactiver un compte",
+        "tags": [
+          "Utilisateurs"
+        ],
+        "description": "Rôles autorisés : `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actif": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "actif"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compte mis à jour",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "responses": {
+      "Invalide": {
+        "description": "Données invalides (`errors` liste les champs)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "NonAuthentifie": {
+        "description": "Jeton absent, invalide ou expiré, ou compte suspendu",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "Interdit": {
+        "description": "Rôle non autorisé",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "Introuvable": {
+        "description": "Ressource introuvable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "Conflit": {
+        "description": "Conflit avec l'état actuel (doublon, alerte déjà active…)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      },
+      "TropDeRequetes": {
+        "description": "Limite de débit atteinte",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Reponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "success"
+        ]
+      },
+      "Erreur": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": false
+          },
+          "message": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "success",
+          "message"
+        ]
+      },
+      "Utilisateur": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "prenom": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "telephone": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "citoyen",
+              "secouriste",
+              "organisation",
+              "admin"
+            ]
+          },
+          "actif": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/Utilisateur"
+          },
+          "token": {
+            "type": "string",
+            "description": "JWT"
+          },
+          "mqtt": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Identifiants MQTT personnels, si configurés"
+          }
+        }
+      },
+      "NouvelleAlerte": {
+        "type": "object",
+        "properties": {
+          "type_incident": {
+            "type": "string",
+            "enum": [
+              "medical",
+              "securite",
+              "incendie",
+              "accident",
+              "autre"
+            ]
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "cle_client": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Tirée par l'application et renvoyée à chaque tentative : un rejeu ne crée jamais une seconde alerte."
+          },
+          "declenchee_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Heure du SOS sur le téléphone. Ignorée hors de [maintenant - 24 h, maintenant + 5 min]."
+          },
+          "precision_m": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Rayon d'incertitude de la position, en mètres. Une position approximative est acceptée ; le secouriste en est averti."
+          },
+          "position_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Heure de mesure de la position (parfois antérieure au SOS). Ignorée si invraisemblable, comme declenchee_at."
+          }
+        },
+        "required": [
+          "type_incident",
+          "latitude",
+          "longitude"
+        ]
+      },
+      "Alerte": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "citoyen_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type_incident": {
+            "type": "string",
+            "enum": [
+              "medical",
+              "securite",
+              "incendie",
+              "accident",
+              "autre"
+            ]
+          },
+          "statut": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "en_cours",
+              "en_route",
+              "sur_place",
+              "cloture",
+              "annulee"
+            ]
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "precision_m": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Rayon d'incertitude de la position, en mètres. Null si l'application ne l'a pas transmis."
+          },
+          "position_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Heure de mesure de la position. Null si non transmise ou invraisemblable."
+          }
+        }
+      },
+      "ResultatAlerte": {
+        "type": "object",
+        "properties": {
+          "alerte": {
+            "$ref": "#/components/schemas/Alerte"
+          },
+          "secouriste": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "Secouriste proposé, ou null"
+          },
+          "rejouee": {
+            "type": "boolean",
+            "description": "Vrai si l'alerte avait déjà été reçue avec cette cle_client"
+          }
+        }
+      },
+      "AlerteDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type_incident": {
+            "type": "string",
+            "enum": [
+              "medical",
+              "securite",
+              "incendie",
+              "accident",
+              "autre"
+            ]
+          },
+          "statut": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "en_cours",
+              "en_route",
+              "sur_place",
+              "cloture",
+              "annulee"
+            ]
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "precision_m": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Rayon d'incertitude de la position, en mètres. Null si l'application ne l'a pas transmis."
+          },
+          "position_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Heure de mesure de la position. Null si non transmise ou invraisemblable."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "prise_en_charge_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cloture_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "citoyen_nom": {
+            "type": "string"
+          },
+          "citoyen_prenom": {
+            "type": "string"
+          },
+          "citoyen_telephone": {
+            "type": "string"
+          }
+        }
+      },
+      "Proposition": {
+        "type": "object",
+        "properties": {
+          "tentative_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "distance_metres": {
+            "type": "integer",
+            "nullable": true
+          },
+          "proposee_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "alerte_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type_incident": {
+            "type": "string",
+            "enum": [
+              "medical",
+              "securite",
+              "incendie",
+              "accident",
+              "autre"
+            ]
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "precision_m": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Rayon d'incertitude de la position, en mètres. Null si l'application ne l'a pas transmis."
+          },
+          "position_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Heure de mesure de la position. Null si non transmise ou invraisemblable."
+          },
+          "refus_precedents": {
+            "type": "integer",
+            "description": "Secouristes déjà sollicités avant (déclinés ou expirés)"
+          }
+        }
+      }
+    }
+  }
+}
