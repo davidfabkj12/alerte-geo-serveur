@@ -98,6 +98,11 @@ docker compose up -d --build
 L'API répond sur `http://localhost:3000/api/` (port réglable avec `BACKEND_PORT`). Les
 migrations de la base s'appliquent au démarrage du serveur.
 
+Les routes, leurs paramètres, les rôles autorisés et les réponses sont décrits au format
+OpenAPI 3 dans [`alerte-geo/backend/docs/openapi.json`](alerte-geo/backend/docs/openapi.json).
+Ce fichier s'ouvre dans n'importe quel lecteur OpenAPI (Swagger Editor, Redoc…). Le temps réel
+(MQTT) n'y est pas décrit.
+
 Pour avoir des comptes de démonstration, sur une installation locale uniquement :
 
 ```bash
@@ -153,6 +158,9 @@ numéros d'urgence de la ville et des essais sur réseau mobile.
 
 Les signalements de bugs et les propositions sont bienvenus dans les *issues*. Pour une
 faille de sécurité, suivez [SECURITY.md](SECURITY.md) et ne la publiez pas.
+
+Toute route ajoutée, modifiée ou retirée doit être reportée dans
+`alerte-geo/backend/docs/openapi.json` : le test `tests/unit/openapi.test.js` échoue sinon.
 
 ## Note sur la méthode
 
