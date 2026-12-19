@@ -177,6 +177,8 @@ function publierProposition(alerte, candidat, refusPrecedents = 0) {
     latitude:         alerte.latitude,
     longitude:        alerte.longitude,
     description:      alerte.description ?? null,
+    precision_m:      alerte.precision_m ?? null,
+    position_at:      alerte.position_at ?? null,
     distance_m:       candidat.distance_metres,
     refus_precedents: refusPrecedents,
     timestamp:        new Date().toISOString()
@@ -276,7 +278,8 @@ async function relancerDispatch(alerte) {
  */
 async function relancerAlertesSansSecouriste() {
   const alertes = await db.manyOrNone(`
-    SELECT a.id, a.type_incident, a.latitude, a.longitude, a.description
+    SELECT a.id, a.type_incident, a.latitude, a.longitude, a.description,
+           a.precision_m, a.position_at
     FROM alertes a
     WHERE a.statut = 'en_attente'
       AND a.secouriste_id IS NULL
@@ -315,7 +318,8 @@ async function expirerPropositions() {
       AND t.created_at < NOW() - make_interval(secs => $1)
       AND a.statut = 'en_attente'
     RETURNING t.alerte_id, s.utilisateur_id AS secouriste_utilisateur_id,
-              a.type_incident, a.latitude, a.longitude, a.description
+              a.type_incident, a.latitude, a.longitude, a.description,
+              a.precision_m, a.position_at
   `, [DELAI_PROPOSITION_S])
 
   for (const exp of expirees) {
@@ -330,7 +334,9 @@ async function expirerPropositions() {
       type_incident: exp.type_incident,
       latitude:      exp.latitude,
       longitude:     exp.longitude,
-      description:   exp.description
+      description:   exp.description,
+      precision_m:   exp.precision_m,
+      position_at:   exp.position_at
     })
     console.log(
       suivant
@@ -347,7 +353,7 @@ async function expirerPropositions() {
  * Enregistre en BDD, publie via MQTT, notifie les proches
  */
 /**
- * Heure du SOS sur le téléphone, retenue seulement si elle est plausible : horloge
+ * Heure donnée par le téléphone (SOS ou mesure de la position), retenue seulement si elle est plausible : horloge
  * d'un téléphone parfois fausse, et un SOS mis en attente plus de 24 h n'a plus de
  * sens. Hors de [maintenant - 24 h, maintenant + 5 min] : ignorée (null).
  */
@@ -364,13 +370,17 @@ function heureDeclenchementPlausible(declencheeAt) {
 async function alerteDejaRecue(citoyenProfilId, cleClient) {
   if (!cleClient) return null
   return db.oneOrNone(`
-    SELECT id, citoyen_id, type_incident, statut, latitude, longitude, description, created_at
+    SELECT id, citoyen_id, type_incident, statut, latitude, longitude, description, created_at,
+           precision_m, position_at
     FROM alertes
     WHERE citoyen_id = $1 AND cle_client = $2
   `, [citoyenProfilId, cleClient])
 }
 
-async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, description, cleClient, declencheeAt }) {
+async function creerAlerte({
+  citoyenId, typeIncident, latitude, longitude, description, cleClient, declencheeAt,
+  precisionM = null, positionAt = null
+}) {
 
   // Récupérer l'id citoyen + son identité (pour la notification aux proches)
   const citoyen = await db.oneOrNone(
@@ -416,16 +426,17 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
   const alerte = await db.one(`
     INSERT INTO alertes
       (citoyen_id, type_incident, statut, localisation, latitude, longitude, description,
-       cle_client, declenchee_at)
+       cle_client, declenchee_at, precision_m, position_at)
     VALUES
       ($1, $2, 'en_attente',
        ST_SetSRID(ST_MakePoint($4, $3), 4326),
-       $3, $4, $5, $6, $7)
+       $3, $4, $5, $6, $7, $8, $9)
     RETURNING
       id, citoyen_id, type_incident, statut,
-      latitude, longitude, description, created_at
+      latitude, longitude, description, created_at, precision_m, position_at
   `, [citoyen.id, typeIncident, latitude, longitude, description || null,
-      cleClient || null, heureDeclenchementPlausible(declencheeAt)]).catch(async err => {
+      cleClient || null, heureDeclenchementPlausible(declencheeAt),
+      precisionM, heureDeclenchementPlausible(positionAt)]).catch(async err => {
     if (err.code !== '23505') throw err
     // Deux tentatives du même SOS arrivées en même temps : la seconde viole l'un
     // des deux index uniques (selon l'ordre de vérification de PostgreSQL) et
@@ -459,6 +470,7 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
       id: alerte.id, type_incident: alerte.type_incident,
       latitude: alerte.latitude, longitude: alerte.longitude,
       description: alerte.description, created_at: alerte.created_at,
+      precision_m: alerte.precision_m, position_at: alerte.position_at,
       secouriste_id: doublon.secouriste_id, alerte_liee_id: doublon.id
     }, { qos: 2 })
 
@@ -470,6 +482,8 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
       latitude:      alerte.latitude,
       longitude:     alerte.longitude,
       description:   alerte.description,
+      precision_m:   alerte.precision_m,
+      position_at:   alerte.position_at,
       timestamp:     new Date().toISOString()
     }, { qos: 1 })
 
@@ -487,6 +501,8 @@ async function creerAlerte({ citoyenId, typeIncident, latitude, longitude, descr
       longitude:     alerte.longitude,
       description:   alerte.description,
       created_at:    alerte.created_at,
+      precision_m:   alerte.precision_m,
+      position_at:   alerte.position_at,
       secouriste_id: candidat?.id || null,
       distance_m:    candidat?.distance_metres || null
     }
@@ -851,7 +867,7 @@ async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
   return db.manyOrNone(`
     SELECT
       a.id, a.type_incident, a.statut,
-      a.latitude, a.longitude, a.description,
+      a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
       a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at, a.escaladee_at,
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
@@ -872,7 +888,7 @@ async function getAlerteById(id) {
   const alerte = await db.oneOrNone(`
     SELECT
       a.id, a.type_incident, a.statut,
-      a.latitude, a.longitude, a.description,
+      a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
       a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at,
       a.rapport_texte, a.rapport_at,
       (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,
