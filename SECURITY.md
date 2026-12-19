@@ -8,9 +8,9 @@ personnes en danger : merci de ne **pas** la publier dans une *issue*.
 Utilisez le signalement privé de GitHub : onglet **Security**, puis **Report a
 vulnerability**, sur le dépôt concerné :
 
-- serveur et espaces web : [Memoire](https://github.com/davidfabkj12/Memoire/security)
-- application citoyen : [citoyenne](https://github.com/davidfabkj12/citoyenne/security)
-- application secouriste : [secouriste](https://github.com/davidfabkj12/secouriste/security)
+- serveur et espaces web : [alerte-geo-serveur](https://github.com/davidfabkj12/alerte-geo-serveur/security)
+- application citoyen : [alerte-geo-citoyen](https://github.com/davidfabkj12/alerte-geo-citoyen/security)
+- application secouriste : [alerte-geo-secouriste](https://github.com/davidfabkj12/alerte-geo-secouriste/security)
 
 Indiquez si possible :
 
@@ -27,6 +27,6 @@ vous cite dans le suivi si vous le souhaitez.
 ## Avant de chercher
 
 Les problèmes déjà connus, et ceux qui ont été corrigés, sont listés dans
-[l'audit de sécurité](https://github.com/davidfabkj12/citoyenne/blob/master/AUDIT.md).
+[l'audit de sécurité](https://github.com/davidfabkj12/alerte-geo-citoyen/blob/master/AUDIT.md).
 Ne testez que sur votre propre installation, jamais sur un serveur qui sert de vraies
 personnes.
