@@ -123,3 +123,37 @@ describe('AlerteService — trouverSecouristePlusProcheIndexe (PostGIS KNN)', ()
   })
 
 })
+describe('Reprise après coupure entre acceptation et démarrage', () => {
+  const { repondreAttribution } = require('../../src/services/alerteService')
+
+  function reprendre(secouriste_id, statut, decision = 'accepter') {
+    const tx = {
+      oneOrNone: jest.fn()
+        .mockResolvedValueOnce({ id: 'sec' })
+        .mockResolvedValueOnce({ statut, secouriste_id })
+        .mockResolvedValue(null),
+      none: jest.fn()
+    }
+    db.tx.mockImplementationOnce(fn => fn(tx))
+    const resultat = repondreAttribution({ alerteId: 'a', secouristeUserId: 'u', decision })
+    return { tx, resultat }
+  }
+
+  test('réessayer sur sa propre alerte en attente ne réécrit pas l’attribution', async () => {
+    const { tx, resultat } = reprendre('sec', 'en_attente')
+    await expect(resultat).resolves.toEqual({ statut: 'acceptee' })
+    expect(tx.oneOrNone).toHaveBeenCalledTimes(2)
+    expect(tx.none).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['autre', 'en_attente', 'accepter'],
+    ['sec', 'annulee', 'accepter'],
+    ['sec', 'en_cours', 'accepter'],
+    ['sec', 'en_attente', 'decliner'],
+    [null, 'en_attente', 'accepter']
+  ])('sans proposition valide, refus pour %s / %s / %s', async (id, statut, decision) => {
+    const { resultat } = reprendre(id, statut, decision)
+    await expect(resultat).rejects.toMatchObject({ status: 409 })
+  })
+})

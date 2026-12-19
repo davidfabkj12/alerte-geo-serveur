@@ -795,6 +795,17 @@ async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
       throw err
     }
 
+    // La réponse peut se perdre avant le PATCH de démarrage. Sous verrou,
+    // seul le titulaire peut reprendre, sans modifier le journal d’attribution.
+    if (alerte.secouriste_id) {
+      if (decision === 'accepter' && alerte.statut === 'en_attente' && alerte.secouriste_id === sec.id) {
+        return { statut: 'acceptee' }
+      }
+      const err = new Error('Cette alerte est déjà attribuée')
+      err.status = 409
+      throw err
+    }
+
     const tentative = await t.oneOrNone(`
       UPDATE tentatives_attribution
       SET statut = $3, decided_at = NOW()
@@ -872,6 +883,7 @@ async function getAlerteById(id) {
   const alerte = await db.oneOrNone(`
     SELECT
       a.id, a.type_incident, a.statut,
+      (a.secouriste_id IS NOT NULL) AS attribuee,
       a.latitude, a.longitude, a.description,
       a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at,
       a.rapport_texte, a.rapport_at,

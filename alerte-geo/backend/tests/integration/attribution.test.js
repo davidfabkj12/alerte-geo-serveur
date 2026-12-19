@@ -119,6 +119,31 @@ describe('Attribution — proposition / acceptation / refus', () => {
     expect(tentatives[1].statut).toBe('proposee')
   })
 
+  test('après une coupure, une seule attribution et reprise du démarrage', async () => {
+    const citoyen = await creerCitoyen()
+    const org = await creerOrganisationVerifiee({ domaines: ['medical'] })
+    const sec = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+    const res = await request(app).post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const id = res.body.data.alerte.id
+    const url = `/api/alertes/${id}`
+    const auth = `Bearer ${sec.token}`
+    const accepter = () => request(app).patch(url + '/repondre')
+      .set('Authorization', auth).send({ decision: 'accepter' })
+
+    await accepter().expect(200)
+    const detail = await request(app).get(url).set('Authorization', auth).expect(200)
+    expect(detail.body.data).toMatchObject({ statut: 'en_attente', attribuee: true })
+    await accepter().expect(200)
+    const audit = await db.manyOrNone(
+      'SELECT statut FROM tentatives_attribution WHERE alerte_id = $1', [id])
+    expect(audit).toEqual([{ statut: 'acceptee' }])
+    await request(app).patch(url + '/statut').set('Authorization', auth)
+      .send({ statut: 'en_cours' }).expect(200)
+    await accepter().expect(409)
+  })
+
   test('décliner sans proposition en attente — 409', async () => {
     const citoyen     = await creerCitoyen()
     const secouriste  = await creerSecouriste({ statut: 'en_service', position: PROCHE })
