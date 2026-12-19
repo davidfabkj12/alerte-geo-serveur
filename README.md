@@ -10,8 +10,8 @@ voit ensuite le secouriste arriver sur une carte. Ses proches sont prévenus en 
 Ce dépôt contient le **serveur** et les **espaces web**. Les deux applications Android sont
 dans des dépôts séparés :
 
-- application citoyen : [citoyenne](https://github.com/davidfabkj12/citoyenne)
-- application secouriste : [secouriste](https://github.com/davidfabkj12/secouriste)
+- application citoyen : [alerte-geo-citoyen](https://github.com/davidfabkj12/alerte-geo-citoyen)
+- application secouriste : [alerte-geo-secouriste](https://github.com/davidfabkj12/alerte-geo-secouriste)
 
 ## Le problème
 
@@ -123,7 +123,7 @@ Il faut un nom de domaine qui pointe vers le serveur (`DOMAINE` dans `.env`) et 
 80 et 443 ouverts. La base est sauvegardée chaque jour ; copiez régulièrement ces
 sauvegardes hors du serveur.
 
-Avant toute mise en service réelle, lisez [l'audit de sécurité](https://github.com/davidfabkj12/citoyenne/blob/master/AUDIT.md)
+Avant toute mise en service réelle, lisez [l'audit de sécurité](https://github.com/davidfabkj12/alerte-geo-citoyen/blob/master/AUDIT.md)
 et son suivi.
 
 ## Tests
