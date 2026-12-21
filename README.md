@@ -162,12 +162,25 @@ faille de sécurité, suivez [SECURITY.md](SECURITY.md) et ne la publiez pas.
 Toute route ajoutée, modifiée ou retirée doit être reportée dans
 `alerte-geo/backend/docs/openapi.json` : le test `tests/unit/openapi.test.js` échoue sinon.
 
-## Note sur la méthode
+## Note sur la méthode et les outils d'IA
 
 J'ai conçu ce système, choisi son architecture et mené les mesures, y compris sur deux vrais
-téléphones. Pour
-écrire une partie du code, des tests et de la documentation, je me suis aidé d'outils d'IA ;
-tout a été relu, testé et vérifié par moi.
+téléphones.
+
+Par honnêteté scientifique, je précise l'aide reçue d'outils d'IA pour ce dépôt et pour les
+deux applications :
+
+- **Outils :** Claude Code (Anthropic) et Codex (OpenAI).
+- **Usages :** écrire une partie du code, des tests et de la documentation, chercher des
+  défauts, lancer des essais sur émulateur avec des comptes fictifs, rédiger des messages de
+  commit et des descriptions de PR.
+- **Responsabilité :** je décide des changements, je fusionne moi-même les PR et je réponds
+  de l'ensemble, erreurs comprises.
+- **Traçabilité :** les commits ne signalent pas un par un l'aide reçue. Cette note vaut donc
+  pour tout le dépôt.
+
+Un essai sur émulateur, lancé par moi ou par un outil, ne remplace pas une mesure sur de vrais
+téléphones ou sur le terrain.
 
 ## Licence
 
