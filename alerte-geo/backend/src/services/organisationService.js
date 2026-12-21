@@ -2,6 +2,7 @@ const crypto = require('crypto')
 const { db } = require('../config/database')
 const { hashPassword, generateToken } = require('./authService')
 const { demanderSynchronisationMqtt } = require('./mqttIdentifiants')
+const { changerDisponibilite } = require('./secouristeService')
 
 /** Mot de passe initial aléatoire (alphanumérique, ~10 caractères). */
 function genererMotDePasse(longueur = 10) {
@@ -196,7 +197,7 @@ async function majSecouriste({ organisationId, secouristeId, actif, statut }) {
     demanderSynchronisationMqtt() // compte retiré (ou rétabli) côté broker
   }
   if (statut) {
-    await db.none('UPDATE secouristes SET statut = $1 WHERE id = $2', [statut, secouristeId])
+    await changerDisponibilite({ secouristeId, statut })
   }
   return db.one(`
     SELECT s.id, s.statut, u.actif, u.nom, u.prenom

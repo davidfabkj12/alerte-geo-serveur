@@ -5,6 +5,7 @@ const { db }         = require('../config/database')
 const { publish }    = require('../config/mqtt')
 const { authenticate, authorize } = require('../middleware/auth')
 const { chargerSecouriste } = require('../middleware/secouriste')
+const { changerDisponibilite } = require('../services/secouristeService')
 
 const router = express.Router()
 
@@ -19,21 +20,19 @@ router.patch(
   validate,
   async (req, res, next) => {
     try {
-      const updated = await db.one(
-        `UPDATE secouristes SET statut = $1
-         WHERE id = $2
-         RETURNING id, statut`,
-        [req.body.statut, req.secouriste.id]
-      )
+      const updated = await changerDisponibilite({
+        secouristeId: req.secouriste.id,
+        statut:       req.body.statut
+      })
 
       // Publier la disponibilité via MQTT (QoS 1)
       publish(
         `secouristes/disponibilite/${req.user.id}`,
-        { secouriste_id: req.secouriste.id, statut: req.body.statut, timestamp: new Date().toISOString() },
+        { secouriste_id: req.secouriste.id, statut: updated.statut, timestamp: new Date().toISOString() },
         { qos: 1 }
       )
 
-      res.json({ success: true, message: `Statut mis à jour : ${req.body.statut}`, data: updated })
+      res.json({ success: true, message: `Statut mis à jour : ${updated.statut}`, data: updated })
     } catch (err) {
       next(err)
     }
