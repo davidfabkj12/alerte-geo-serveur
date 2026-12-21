@@ -1006,7 +1006,7 @@
         "tags": [
           "Secouristes"
         ],
-        "description": "Rôles autorisés : `secouriste`.",
+        "description": "Rôles autorisés : `secouriste`. Pendant une intervention active, `en_service` est enregistré comme `en_intervention` ; la réponse donne le statut retenu.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1966,7 +1966,7 @@
         "tags": [
           "Organisations"
         ],
-        "description": "Rôles autorisés : `organisation`.",
+        "description": "Rôles autorisés : `organisation`. Pendant une intervention active, `en_service` est enregistré comme `en_intervention` ; la réponse donne le statut retenu.",
         "parameters": [
           {
             "name": "id",
