@@ -600,6 +600,25 @@ async function cloreTentativesOuvertes(t, alerteId) {
   return lignes.map(l => l.utilisateur_id)
 }
 
+// À appeler après avoir terminé l'alerte, dans la même transaction.
+async function libererSecouristeSiDisponible(t, secouristeId) {
+  if (!secouristeId) return
+
+  // Deux alertes liées peuvent se terminer simultanément. Attendre le verrou
+  // avant de relire les alertes restantes dans une nouvelle requête.
+  await t.one('SELECT id FROM secouristes WHERE id = $1 FOR UPDATE', [secouristeId])
+  await t.none(`
+    UPDATE secouristes
+    SET statut = 'en_service'
+    WHERE id = $1
+      AND statut = 'en_intervention'
+      AND NOT EXISTS (
+        SELECT 1 FROM alertes
+        WHERE secouriste_id = $1 AND statut NOT IN ('cloture', 'annulee')
+      )
+  `, [secouristeId])
+}
+
 /**
  * Met à jour le statut d'une alerte et notifie le citoyen via MQTT.
  *
@@ -672,21 +691,8 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
       await t.none(`UPDATE secouristes SET statut = 'en_intervention' WHERE id = $1`, [secouristeId])
     }
 
-    // À la clôture/annulation, libérer le secouriste — sauf s'il a encore une
-    // autre alerte active à charge (cas des alertes rattachées en doublon géo).
-    if (STATUTS_TERMINES.includes(statut) && secouristeId) {
-      await t.none(`
-        UPDATE secouristes
-        SET statut = 'en_service'
-        WHERE id = $1
-          AND statut = 'en_intervention'
-          AND NOT EXISTS (
-            SELECT 1 FROM alertes a2
-            WHERE a2.secouriste_id = $1
-              AND a2.id <> $2
-              AND a2.statut NOT IN ('cloture', 'annulee')
-          )
-      `, [secouristeId, alerteId])
+    if (STATUTS_TERMINES.includes(statut)) {
+      await libererSecouristeSiDisponible(t, secouristeId)
     }
 
     // Annulation d'une alerte encore proposée : les propositions ouvertes tombent.
@@ -958,6 +964,8 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
       `UPDATE alertes SET statut = 'annulee' WHERE id = $1 RETURNING id, statut`,
       [alerteId]
     )
+    // L'acceptation affecte déjà le secouriste avant le passage à en_cours.
+    await libererSecouristeSiDisponible(t, alerte.secouriste_id)
     const proposes = await cloreTentativesOuvertes(t, alerteId)
     return { alerte, alerteMaj, proposes }
   })

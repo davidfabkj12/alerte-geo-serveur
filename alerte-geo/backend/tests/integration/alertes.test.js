@@ -478,6 +478,55 @@ describe('PATCH /api/alertes/:id/annuler', () => {
     expect(res.body.data.statut).toBe('annulee')
   })
 
+  async function statutSecouriste() {
+    const sec = await db.one('SELECT statut FROM secouristes WHERE id = $1', [secouristeProfilId])
+    return sec.statut
+  }
+
+  test('annulation entre acceptation et démarrage : le secouriste redevient disponible', async () => {
+    const id = await creerAlerte()
+    expect((await accepterParSecouriste(id)).statusCode).toBe(200)
+    expect(await statutSecouriste()).toBe('en_intervention')
+
+    await request(app).patch(`/api/alertes/${id}/annuler`)
+      .set('Authorization', `Bearer ${tokenCitoyen}`).expect(200)
+    await request(app).patch(`/api/alertes/${id}/statut`)
+      .set('Authorization', `Bearer ${tokenSecouriste}`)
+      .send({ statut: 'en_cours' }).expect(409)
+    expect(await statutSecouriste()).toBe('en_service')
+  })
+
+  async function creerAlertesLiees(numero) {
+    const id = await creerAlerte()
+    expect((await accepterParSecouriste(id)).statusCode).toBe(200)
+    const autre = await request(app).post('/api/auth/register')
+      .send({ ...citoyenData, email: `autre${numero}.alerte.test@example.org`, telephone: `+24397022200${numero}` })
+      .expect(201)
+    const liee = await request(app).post('/api/alertes')
+      .set('Authorization', `Bearer ${autre.body.data.token}`)
+      .send(alerteValide).expect(201)
+    expect(liee.body.data.secouriste.id).toBe(secouristeProfilId)
+    return { id, idLiee: liee.body.data.alerte.id, tokenAutre: autre.body.data.token }
+  }
+
+  test('annulation avec une autre alerte active : le secouriste reste en intervention', async () => {
+    const { id } = await creerAlertesLiees(3)
+    await request(app).patch(`/api/alertes/${id}/annuler`)
+      .set('Authorization', `Bearer ${tokenCitoyen}`).expect(200)
+    expect(await statutSecouriste()).toBe('en_intervention')
+  })
+
+  test('annulations simultanées des deux alertes liées : le secouriste redevient disponible', async () => {
+    const { id, idLiee, tokenAutre } = await creerAlertesLiees(4)
+    await Promise.all([
+      request(app).patch(`/api/alertes/${id}/annuler`)
+        .set('Authorization', `Bearer ${tokenCitoyen}`).expect(200),
+      request(app).patch(`/api/alertes/${idLiee}/annuler`)
+        .set('Authorization', `Bearer ${tokenAutre}`).expect(200)
+    ])
+    expect(await statutSecouriste()).toBe('en_service')
+  })
+
   test('annuler une alerte déjà annulée — 409', async () => {
     const id = await creerAlerte()
     await request(app).patch(`/api/alertes/${id}/annuler`)
