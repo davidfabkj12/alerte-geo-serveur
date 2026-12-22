@@ -597,7 +597,7 @@
         "tags": [
           "Alertes"
         ],
-        "description": "Réservé au citoyen auteur, au secouriste assigné ou à qui l'alerte est proposée, et à l'administrateur. Un tiers reçoit 404, comme pour une alerte inexistante.\n\nTout utilisateur connecté.",
+        "description": "Réservé au citoyen auteur, au secouriste assigné ou à qui l'alerte est proposée, et à l'administrateur. Un tiers reçoit 404, comme pour une alerte inexistante. Le booléen attribuee distingue une proposition d’une intervention déjà attribuée, même si son statut reste en_attente.",
         "parameters": [
           {
             "name": "id",
@@ -737,7 +737,7 @@
         "tags": [
           "Alertes"
         ],
-        "description": "Rôles autorisés : `secouriste`.",
+        "description": "Le secouriste peut répéter sa propre acceptation avant le démarrage sans nouvelle attribution. Après démarrage, ou pour une alerte liée automatiquement, la réponse est 409.",
         "parameters": [
           {
             "name": "id",
@@ -4242,6 +4242,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "attribuee": {
+            "type": "boolean",
+            "description": "Présent dans le détail GET /api/alertes/{id}. Vrai si un secouriste est affecté."
           },
           "type_incident": {
             "type": "string",

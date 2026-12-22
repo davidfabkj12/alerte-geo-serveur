@@ -119,6 +119,44 @@ describe('Attribution — proposition / acceptation / refus', () => {
     expect(tentatives[1].statut).toBe('proposee')
   })
 
+  test('après une coupure, une seule attribution et reprise du démarrage', async () => {
+    const citoyen = await creerCitoyen()
+    const org = await creerOrganisationVerifiee({ domaines: ['medical'] })
+    const sec = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+    const res = await request(app).post('/api/alertes')
+      .set('Authorization', `Bearer ${citoyen.token}`)
+      .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+    const id = res.body.data.alerte.id
+    const url = `/api/alertes/${id}`
+    const auth = `Bearer ${sec.token}`
+    const accepter = () => request(app).patch(url + '/repondre')
+      .set('Authorization', auth).send({ decision: 'accepter' })
+
+    const proposition = await request(app).get(url).set('Authorization', auth).expect(200)
+    // Le client perd la réponse avant de démarrer, puis recharge le détail.
+    await accepter().expect(200)
+    const detail = await request(app).get(url).set('Authorization', auth).expect(200)
+    const reprise = await accepter()
+    expect({
+      avant: proposition.body.data.attribuee,
+      apres: detail.body.data.attribuee,
+      statut: detail.body.data.statut,
+      codeReprise: reprise.statusCode
+    }).toEqual({ avant: false, apres: true, statut: 'en_attente', codeReprise: 200 })
+    expect(reprise.body.data).toEqual({ statut: 'acceptee' })
+    const autre = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: LOIN })
+    await request(app).patch(url + '/repondre').set('Authorization', `Bearer ${autre.token}`)
+      .send({ decision: 'accepter' }).expect(409)
+    await request(app).patch(url + '/repondre').set('Authorization', auth)
+      .send({ decision: 'decliner' }).expect(409)
+    const audit = await db.manyOrNone(
+      'SELECT statut FROM tentatives_attribution WHERE alerte_id = $1', [id])
+    expect(audit).toEqual([{ statut: 'acceptee' }])
+    await request(app).patch(url + '/statut').set('Authorization', auth)
+      .send({ statut: 'en_cours' }).expect(200)
+    await accepter().expect(409)
+  })
+
   test('décliner sans proposition en attente — 409', async () => {
     const citoyen     = await creerCitoyen()
     const secouriste  = await creerSecouriste({ statut: 'en_service', position: PROCHE })
@@ -300,6 +338,10 @@ describe('Attribution — doublon géographique (même type, même zone)', () =>
     const alerte2Row = await db.one('SELECT secouriste_id, alerte_liee_id FROM alertes WHERE id = $1', [alerte2])
     expect(alerte2Row.secouriste_id).toBe(sec.secouristeId)
     expect(alerte2Row.alerte_liee_id).toBe(alerte1)
+
+    // Une alerte liée n'a jamais fait l'objet d'une proposition à accepter.
+    await request(app).patch(`/api/alertes/${alerte2}/repondre`)
+      .set('Authorization', `Bearer ${sec.token}`).send({ decision: 'accepter' }).expect(409)
 
     // Aucune tentative créée pour la 2e alerte (pas de nouveau dispatch)
     const tentatives2 = await db.manyOrNone('SELECT id FROM tentatives_attribution WHERE alerte_id = $1', [alerte2])
