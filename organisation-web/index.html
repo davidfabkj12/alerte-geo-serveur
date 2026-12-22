@@ -151,6 +151,7 @@
       .nav-item { padding-inline: 7px; font-size: 13px; }
   }
 </style>
+<link rel="stylesheet" href="../portails/disparitions.css">
 </head>
 <body>
 
@@ -210,7 +211,8 @@
     <nav class="nav">
       <button type="button" class="nav-item active" aria-current="page" data-view="secouristes" onclick="switchView('secouristes')">Mes secouristes</button>
       <button type="button" class="nav-item" data-view="organisation" onclick="switchView('organisation')">Mon organisation</button>
-    </nav>
+    <button type="button" class="nav-item" data-view="disparitions" onclick="switchView('disparitions')">Disparitions <span id="dp-count" aria-live="polite"></span></button>
+        </nav>
     <div class="sidebar-footer">
       <div class="user-chip"><div class="user-avatar" id="org-avatar">O</div>
         <div><span class="user-name-label">Organisation</span><span class="user-name-value" id="org-name">-</span></div></div>
@@ -219,6 +221,7 @@
   </div>
 
   <div class="main">
+        <section id="view-disparitions" class="dp hidden"></section>
     <!-- Vue secouristes -->
     <div id="view-secouristes">
       <div class="page-head">
@@ -326,6 +329,7 @@
   </div>
 </dialog>
 
+<script src="../portails/disparitions.js"></script>
 <script>
 // Servie par Caddy (production) : même origine que l'API, donc chemin relatif.
 // Ouverte comme fichier local (dev) : port 3000, ou ?port=... si BACKEND_PORT diffère.
@@ -402,6 +406,7 @@ async function register() {
 function logout() { token=null; org=null; localStorage.removeItem('ag_org_token'); localStorage.removeItem('ag_org_user'); location.reload(); }
 
 function showApp() {
+  disparitions.demarrer();
   document.getElementById('auth-screen').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   document.getElementById('org-name').textContent = org.nom || org.email;
@@ -428,6 +433,8 @@ function switchView(v) {
   });
   document.getElementById('view-secouristes').classList.toggle('hidden', v !== 'secouristes');
   document.getElementById('view-organisation').classList.toggle('hidden', v !== 'organisation');
+  document.getElementById('view-disparitions').classList.toggle('hidden', v !== 'disparitions');
+  disparitions.ouvrir(v);
   if (v === 'secouristes') loadSecouristes();
   if (v === 'organisation') loadOrganisation();
 }

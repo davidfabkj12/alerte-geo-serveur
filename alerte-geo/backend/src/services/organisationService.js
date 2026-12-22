@@ -55,7 +55,7 @@ async function registerOrganisation({ nom, email, telephone, password, type, dom
 async function listerOrganisations({ statut } = {}) {
   return db.manyOrNone(`
     SELECT
-      o.id, o.nom, o.type, o.domaines::text[] AS domaines, o.adresse,
+      o.id, o.nom, o.type, o.domaines::text[] AS domaines, o.adresse, o.ville_id, o.valide_disparitions,
       o.statut_verification, o.verifie_at, o.motif_rejet, o.created_at,
       u.email, u.telephone, u.actif,
       COUNT(d.id)::int AS nb_documents
@@ -103,7 +103,7 @@ async function verifierOrganisation({ id, decision, motif, adminId }) {
 async function getProfil(organisationId) {
   return db.one(`
     SELECT
-      o.id, o.nom, o.type, o.domaines::text[] AS domaines, o.adresse,
+      o.id, o.nom, o.type, o.domaines::text[] AS domaines, o.adresse, o.ville_id, o.valide_disparitions,
       o.statut_verification, o.motif_rejet, o.created_at,
       u.email, u.telephone, u.actif
     FROM organisations o

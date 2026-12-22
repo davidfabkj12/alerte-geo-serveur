@@ -24,3 +24,10 @@ Utiliser une base locale de test et des comptes fictifs. Les étapes de démarra
 - Utiliser Tab puis Entrée pour changer de vue. Vérifier l’indicateur de page active et le retour du focus après fermeture des fenêtres.
 - Dans le portail organisation, les domaines (inscription, Mon organisation), le badge de validation et le type d’incident du suivi d’un secouriste s’affichent en libellés (« Médical », « En attente »), jamais en code (« medical », « en_attente »).
 - Sur une alerte de test dont la prise en charge suit la création de 95 minutes, vérifier que la liste et la fiche affichent toutes deux « 1 h 35 min ». Sans prise en charge, la valeur attendue est « N/D ».
+
+## Disparitions
+
+1. Ouvrir les deux portails avec une base isolée. Dans « Villes et accès », créer une ville fictive avec un rayon, un centre et un numéro de test. La sélectionner de nouveau et modifier son rayon. Affecter une organisation vérifiée et cocher son droit de validation.
+2. Dans son portail, ouvrir « Disparitions », activer les alertes et autoriser les notifications si disponibles. Garder la page ouverte. Déclarer via l’API une fiche fictive adulte et une mineure dans cette ville. Vérifier le compteur au prochain passage de la veille (20 secondes), les filtres, les statuts et l’absence de données personnelles dans la notification.
+3. Examiner une fiche au clavier. Vérifier que le portrait est disponible, que la validation exige une confirmation et que le refus ou le retrait exige un motif. Valider la fiche adulte, vérifier le nouvel état côté admin, puis prolonger et clôturer. Examiner la fiche mineure et retirer sa diffusion.
+4. Ouvrir une autre fiche. Révoquer l’accès depuis l’administration. Actualiser dans le portail organisation. Le détail et la liste doivent disparaître. Réessayer après réhabilitation et après une coupure réseau. Contrôler à 390 px et au clavier.

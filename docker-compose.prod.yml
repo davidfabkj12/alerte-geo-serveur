@@ -44,6 +44,7 @@ services:
     volumes:
       - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./admin-web:/srv/admin:ro
+      - ./portails:/srv/portails:ro
       - ./organisation-web:/srv/organisation:ro
       - caddy_data:/data
       - caddy_config:/config

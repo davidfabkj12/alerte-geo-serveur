@@ -31,6 +31,11 @@
 		reverse_proxy mosquitto:9001
 	}
 
+	handle_path /portails/* {
+		root * /srv/portails
+		file_server
+	}
+
 	redir /admin /admin/
 	handle_path /admin/* {
 		root * /srv/admin
