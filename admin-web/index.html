@@ -446,6 +446,7 @@
             #toast { left: 16px; right: 16px; }
         }
     </style>
+<link rel="stylesheet" href="../portails/disparitions.css">
 </head>
 <body>
 
@@ -541,6 +542,8 @@
                 </svg>
                 Utilisateurs
             </button>
+        <button type="button" class="nav-item" data-view="disparitions">Disparitions <span id="dp-count" aria-live="polite"></span></button>
+            <button type="button" class="nav-item" data-view="villes">Villes et accès</button>
         </nav>
         <div class="sidebar-footer">
             <div class="user-chip">
@@ -556,6 +559,8 @@
 
     <!-- MAIN -->
     <div class="main">
+        <section id="view-disparitions" class="dp view"></section>
+        <section id="view-villes" class="dp view"></section>
 
         <!-- ── DASHBOARD ──────────────────────────────── -->
         <div id="view-dashboard" class="view active">
@@ -849,6 +854,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="../portails/disparitions.js"></script>
 <script>
 // ══════════════════════════════════════════════════════
 // CONFIGURATION · changer l'URL selon l'environnement
@@ -933,6 +939,7 @@ function logout() {
 // APP INIT
 // ══════════════════════════════════════════════════════
 function showApp() {
+  disparitions.demarrer();
     document.getElementById('login-password').value = '';
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').classList.remove('hidden');
@@ -955,6 +962,7 @@ function navigate(view) {
     });
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
     document.getElementById(`view-${view}`).classList.add('active');
+    disparitions.ouvrir(view);
     if (view === 'carte')   { if (!map) initMap(); else map.invalidateSize(); }
     if (view === 'alertes') loadAlertes();
     if (view === 'organisations') loadOrganisations();

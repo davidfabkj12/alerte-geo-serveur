@@ -317,3 +317,41 @@ test('un adulte validé expire avec suppression du numéro confirmé', async () 
     .toEqual({ statut: 'expiree', telephone_famille: null })
   expect(await file()).toMatchObject([{ evenement: 'retiree' }])
 })
+
+test('gestion des villes réservée à l’admin, coordonnées et numéro contrôlés', async () => {
+  const villes = (role, methode, suffixe = '') => request(app)[methode]('/api/villes' + suffixe)
+    .set('Authorization', 'Bearer ' + generateToken(comptes[role]))
+  const corps = { nom: 'Test C', numero_urgence: '000', latitude: -11, longitude: 27, rayon_metres: 15000 }
+  await villes('organisation', 'post').send(corps).expect(403)
+  await villes('admin', 'post').send({ ...corps, latitude: 95 }).expect(400)
+  await villes('admin', 'post').send({ ...corps, numero_urgence: 'abc' }).expect(400)
+  const { body: { data } } = await villes('admin', 'post').send(corps).expect(201)
+  try {
+    await villes('admin', 'put', '/' + data.id).send({ ...corps, numero_urgence: '001' }).expect(200)
+    const liste = await villes('citoyen', 'get').expect(200)
+    expect(liste.body.data.find(v => v.id === data.id)).toMatchObject({ ...corps, numero_urgence: '001' })
+  } finally {
+    await db.none('DELETE FROM villes WHERE id=$1', [data.id])
+  }
+})
+
+test('habilitation, changement de ville et révocation modifient immédiatement la veille', async () => {
+  const { id } = await db.one('SELECT id FROM organisations WHERE utilisateur_id=$1', [comptes.organisation.id])
+  const droit = (role, ville_id, active) => request(app).put('/api/villes/habilitations/' + id)
+    .set('Authorization', 'Bearer ' + generateToken(comptes[role])).send({ ville_id, active })
+  const { body: { data } } = await declarer(14).expect(201)
+  await droit('organisation', autre, true).expect(403)
+  await api('citoyen', '/veille').expect(403)
+  expect((await api('organisation', '/veille').expect(200)).body.data)
+    .toEqual([{ id: data.id, statut: 'non_verifiee' }])
+  try {
+    await droit('admin', autre, true).expect(200)
+    expect((await api('organisation', '/veille')).body.data).toEqual([])
+    await droit('admin', autre, false).expect(200)
+    await api('organisation', '/veille').expect(403)
+    await db.none("UPDATE organisations SET statut_verification='en_attente' WHERE id=$1", [id])
+    await droit('admin', ville, true).expect(409)
+  } finally {
+    await db.none("UPDATE organisations SET statut_verification='verifie', ville_id=$2, valide_disparitions=true WHERE id=$1", [id, ville])
+  }
+})

@@ -54,12 +54,22 @@ async function perimetre(t, user) {
   return [profil.ville_id]
 }
 
+function veille(user) {
+  return db.tx(async t => {
+    const villes = await perimetre(t, user)
+    return t.any(`SELECT id, statut FROM disparitions
+      WHERE ($1::uuid[] IS NULL OR ville_id=ANY($1::uuid[]))
+        AND cloture_at IS NULL AND (expiration_at IS NULL OR expiration_at > NOW())
+      ORDER BY id`, [villes])
+  })
+}
+
 function consulter(user, id = null, avecPhoto = false) {
   return db.tx(async t => {
     const villes = await perimetre(t, user)
     const gestion = user.role === 'organisation' || user.role === 'admin'
     const fiches = await t.any(`
-      SELECT d.photo_fichier, d.id, d.ville_id, d.statut, d.prenom, d.age, d.signalement, d.dernier_lieu,
+      SELECT v.nom AS ville, d.photo_fichier, d.id, d.ville_id, d.statut, d.prenom, d.age, d.signalement, d.dernier_lieu,
              d.disparition_at, d.expiration_at,
              CASE WHEN d.statut='non_verifiee' THEN v.numero_urgence END AS numero_urgence,
              CASE WHEN $3 OR (d.statut='validee' AND d.telephone_confirme)
@@ -118,4 +128,4 @@ async function decider(user, id, action, motif = null) {
   return resultat
 }
 
-module.exports = { declarer, consulter, decider }
+module.exports = { declarer, consulter, decider, veille }

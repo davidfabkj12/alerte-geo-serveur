@@ -55,6 +55,7 @@ router.post('/', authorize('citoyen'), portrait, [
 ], validate, repondre(req => service.declarer(req.user, req.body, req.file?.buffer), 201))
 
 router.get('/', lecteur, repondre(req => service.consulter(req.user)))
+router.get('/veille', gestion, repondre(req => service.veille(req.user)))
 router.get('/:id', lecteur, identifiant, validate, repondre(req => service.consulter(req.user, req.params.id)))
 
 router.get('/:id/photo', lecteur, identifiant, validate, async (req, res, next) => {
