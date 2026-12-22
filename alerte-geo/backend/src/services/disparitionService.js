@@ -5,10 +5,21 @@ function erreur(status, message) {
   throw Object.assign(new Error(message), { status })
 }
 
-async function declarer(user, donnees) {
+async function declarer(user, donnees, buffer) {
+  const fichier = await photo.enregistrer(buffer)
+  try {
+    return await inserer(user, donnees, fichier)
+  } catch (err) {
+    await photo.supprimer(fichier)
+    if (err.status === 400) throw err
+    // Une erreur SQL peut contenir le signalement et le numéro familial.
+    throw new Error('Impossible de créer la fiche')
+  }
+}
+
+async function inserer(user, donnees, fichier) {
   const { ville_id, prenom, age, signalement, dernier_lieu, disparition_at, telephone_famille } = donnees
   const mineur = age < 18
-  const fichier = photo.fichier()
   const fiche = await db.oneOrNone(`
     INSERT INTO disparitions (declarant_id, ville_id, prenom, age, mineur, signalement,
       dernier_lieu, disparition_at, telephone_famille, photo_fichier, statut, diffusion_at, expiration_at)
@@ -43,12 +54,12 @@ async function perimetre(t, user) {
   return [profil.ville_id]
 }
 
-function consulter(user, id = null) {
+function consulter(user, id = null, avecPhoto = false) {
   return db.tx(async t => {
     const villes = await perimetre(t, user)
     const gestion = user.role === 'organisation' || user.role === 'admin'
     const fiches = await t.any(`
-      SELECT d.id, d.ville_id, d.statut, d.prenom, d.age, d.signalement, d.dernier_lieu,
+      SELECT d.photo_fichier, d.id, d.ville_id, d.statut, d.prenom, d.age, d.signalement, d.dernier_lieu,
              d.disparition_at, d.expiration_at,
              CASE WHEN d.statut='non_verifiee' THEN v.numero_urgence END AS numero_urgence,
              CASE WHEN $3 OR (d.statut='validee' AND d.telephone_confirme)
@@ -61,6 +72,8 @@ function consulter(user, id = null) {
         AND ($3 OR d.statut IN ('non_verifiee','validee'))
       ORDER BY d.created_at DESC`, [villes, id, gestion])
     if (id && !fiches.length) erreur(404, 'Fiche introuvable')
+    if (avecPhoto) return photo.lire(fiches[0].photo_fichier)
+    for (const fiche of fiches) delete fiche.photo_fichier
     return id ? fiches[0] : fiches
   })
 }
@@ -73,11 +86,12 @@ const transitions = {
   cloturee: ['non_verifiee', 'validee']
 }
 
-function decider(user, id, action, motif = null) {
-  return db.tx(async t => {
+async function decider(user, id, action, motif = null) {
+  let fichier
+  const resultat = await db.tx(async t => {
     const villes = await perimetre(t, user)
     const fiche = await t.oneOrNone(`
-      SELECT statut, expiration_at <= clock_timestamp() AS expiree FROM disparitions
+      SELECT photo_fichier, statut, expiration_at <= clock_timestamp() AS expiree FROM disparitions
       WHERE id=$1 AND ($2::uuid[] IS NULL OR ville_id=ANY($2::uuid[])) FOR UPDATE`, [id, villes])
     if (!fiche) erreur(404, 'Fiche introuvable')
     if (fiche.expiree || !transitions[action].includes(fiche.statut)) {
@@ -94,10 +108,14 @@ function decider(user, id, action, motif = null) {
       return t.one(`UPDATE disparitions SET expiration_at=expiration_at+interval '168 hours'
         WHERE id=$1 RETURNING id, statut, expiration_at`, [id])
     }
+    fichier = fiche.photo_fichier
     return t.one(`UPDATE disparitions SET statut=$2, motif=$3, cloture_at=NOW(),
       photo_fichier=NULL, telephone_famille=NULL
       WHERE id=$1 RETURNING id, statut, cloture_at`, [id, action, motif])
   })
+  // Attendre le commit pour ne jamais effacer le portrait en cas de rollback.
+  if (fichier) await photo.supprimer(fichier)
+  return resultat
 }
 
 module.exports = { declarer, consulter, decider }

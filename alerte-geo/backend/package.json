@@ -41,7 +41,8 @@
     "mqtt": "^5.15.1",
     "multer": "^2.0.1",
     "pg": "^8.20.0",
-    "pg-promise": "^12.6.2"
+    "pg-promise": "^12.6.2",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.0",

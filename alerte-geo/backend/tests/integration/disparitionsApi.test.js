@@ -1,8 +1,14 @@
 const request = require('supertest')
+const fs = require('fs')
+const path = require('path')
+const sharp = require('sharp')
+const dossier = fs.mkdtempSync(path.join(require('os').tmpdir(), 'photos-test-'))
+process.env.UPLOAD_DIR = dossier
+let jpeg, png
 const app = require('../../src/server')
 const { db } = require('../../src/config/database')
 const { generateToken } = require('../../src/services/authService')
-const photo = require('../../src/services/photoDisparition')
+
 
 const base = '/api/disparitions'
 const comptes = {}
@@ -14,11 +20,15 @@ const fiche = {
 function api(role, action = '', method = 'get') {
   return request(app)[method](base + action).set('Authorization', 'Bearer ' + generateToken(comptes[role]))
 }
-function declarer(age, extra = {}) {
-  return api('citoyen', '', 'post').send({ ...fiche, ville_id: ville, age, ...extra })
+function declarer(age, extra = {}, image = jpeg) {
+  const requete = api('citoyen', '', 'post').field({ ...fiche, ville_id: ville, age, ...extra })
+  return image ? requete.attach('photo', image, 'portrait.jpg') : requete
 }
 
 beforeAll(async () => {
+  const source = sharp({ create: { width: 12, height: 20, channels: 3, background: 'red' } })
+  jpeg = await source.clone().withMetadata({ orientation: 6 }).jpeg().toBuffer()
+  png = await source.clone().png().toBuffer()
   const villes = await db.many(`INSERT INTO villes (nom, numero_urgence, centre, rayon_metres)
     SELECT nom, '000', ST_SetSRID(ST_Point(0,0),4326), 100 FROM unnest(ARRAY['Test A','Test B']) nom RETURNING id`)
   ;[ville, autre] = villes.map(v => v.id)
@@ -31,19 +41,22 @@ beforeAll(async () => {
   await db.none(`INSERT INTO organisations (utilisateur_id,nom,ville_id,statut_verification,valide_disparitions)
     VALUES ($1,'Test',$2,'verifie',true)`, [comptes.organisation.id, ville])
 })
-beforeEach(() => jest.spyOn(photo, 'fichier').mockReturnValue('test.jpg'))
+
 afterEach(async () => {
-  jest.restoreAllMocks()
   await db.none('DELETE FROM disparitions WHERE ville_id IN ($1,$2)', [ville, autre])
 })
 afterAll(async () => {
+  fs.rmSync(dossier, { recursive: true, force: true })
   await db.none('DELETE FROM utilisateurs WHERE id IN ($1:csv)', [Object.values(comptes).map(u => u.id)])
   await db.none('DELETE FROM villes WHERE id IN ($1,$2)', [ville, autre])
 })
 
 test('sans dépôt sécurisé aucun nom de fichier fourni par le client ne suffit', async () => {
-  jest.restoreAllMocks()
-  await declarer(17, { photo_fichier: 'test.jpg' }).expect(503)
+  await declarer(17, { photo_fichier: 'test.jpg' }, null).expect(400)
+  await declarer(17, {}, Buffer.from('faux jpeg')).expect(400)
+  await declarer(17, {}, await sharp(png).webp().toBuffer()).expect(400)
+  await declarer(17, {}, jpeg.subarray(0, 40)).expect(400)
+  await declarer(17, {}, Buffer.alloc(5 * 1024 * 1024 + 1)).expect(413)
 })
 test('18 ans, invisible avant confirmation, validation unique et clôture définitive', async () => {
   const { body: { data } } = await declarer(18, { mineur: true }).expect(201)
@@ -70,7 +83,7 @@ test('17 ans, urgence seule avant validation, retrait motivé', async () => {
   const liste = await api('citoyen').expect(200)
   expect(liste.body.data[0]).toMatchObject({ statut: 'non_verifiee', numero_urgence: '000' })
   expect(liste.text).not.toContain(fiche.telephone_famille)
-  expect(liste.text).not.toContain('test.jpg')
+  expect(liste.body.data[0]).not.toHaveProperty('photo_fichier')
   await api('admin', path + '/retirer', 'post').send({ motif: ' ' }).expect(400)
   await api('admin', path + '/retirer', 'post').send({ motif: 'Erreur' }).expect(200)
   await api('citoyen', path).expect(404)
@@ -102,6 +115,7 @@ test('révocation immédiate et expiration sans attendre le nettoyage', async ()
   await db.none(`UPDATE disparitions SET diffusion_at=NOW()-interval '8 days',
     expiration_at=NOW()-interval '1 day' WHERE id=$1`, [data.id])
   await api('citoyen', path).expect(404)
+  await api('citoyen', path + '/photo').expect(404)
   await api('admin', path + '/prolonger', 'post').expect(409)
 })
 test('la validation d’un mineur préserve son échéance et le numéro privé de l’admin', async () => {
@@ -132,4 +146,36 @@ test('secouriste en service dans le rayon, sans privilèges de validation', asyn
   } finally {
     await db.none('DELETE FROM secouristes WHERE utilisateur_id=$1', [sec])
   }
+})
+
+test('portrait réorienté, sans EXIF, privé puis supprimé après retrait', async () => {
+  const { body: { data } } = await declarer(17).expect(201)
+  const url = '/' + data.id + '/photo'
+  await request(app).get(base + url).expect(401)
+  const reponse = await api('citoyen', url).expect(200).expect('Cache-Control', 'no-store')
+  const meta = await sharp(reponse.body).metadata()
+  expect(meta).toMatchObject({ width: 20, height: 12, format: 'jpeg' })
+  expect(meta.exif).toBeUndefined()
+  const { photo_fichier } = await db.one('SELECT photo_fichier FROM disparitions WHERE id=$1', [data.id])
+  const fichier = path.join(dossier, 'disparitions', photo_fichier)
+  expect(fs.existsSync(fichier)).toBe(true)
+  await api('admin', '/' + data.id + '/retirer', 'post').send({ motif: 'Erreur' }).expect(200)
+  await api('citoyen', url).expect(404)
+  expect(fs.existsSync(fichier)).toBe(false)
+})
+
+test('PNG reconnu par son contenu, seuls les gestionnaires locaux voient une fiche en attente', async () => {
+  const { body: { data } } = await declarer(18, { ville_id: autre }, png).expect(201)
+  const url = '/' + data.id + '/photo'
+  await api('citoyen', url).expect(404)
+  await api('organisation', url).expect(404)
+  await api('admin', url).expect(200).expect('Content-Type', /image\/jpeg/)
+})
+
+test('aucun fichier résiduel si la ville est inconnue', async () => {
+  const fichiers = () => fs.readdirSync(path.join(dossier, 'disparitions'))
+  fs.mkdirSync(path.join(dossier, 'disparitions'), { recursive: true })
+  const avant = fichiers()
+  await declarer(17, { ville_id: require('crypto').randomUUID() }).expect(400)
+  expect(fichiers()).toEqual(avant)
 })
