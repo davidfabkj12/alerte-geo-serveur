@@ -49,3 +49,21 @@ chaque clip à la même hauteur avant de concaténer.
 - Vidéo finale copiée sur la machine de projection ET sur une clé USB, testée avant.
 - Deux images de secours sous la main (alerte reçue, carte de chaleur).
 - Narrer en direct, vidéo sans le son.
+
+## Démo verticale grand public
+
+Le montage silencieux dure 40 secondes en 720 × 1280. Il faut Python 3.9 ou plus,
+FFmpeg avec drawtext et libx264, et la police Lato Bold.
+
+Depuis la racine du dépôt, avec deux dossiers de captures locales fictives de
+540 × 1200 pixels et un chemin de sortie libre, lancer
+
+```sh
+python3 demo-video/verticale.py /chemin/sos /chemin/disparitions /tmp/Lushisure.mp4
+```
+
+Le dossier SOS contient c-accueil.png, c-sos.png, s-proposition.png, c-prise.png
+et c-surplace.png. Le second contient c-liste.png et c-detail-validee.png.
+Les recadrages dépendent de la position des éléments à l’écran. Vérifier
+chaque plan avant diffusion, en particulier les coordonnées et les téléphones.
+Garder les captures et le rendu hors du dépôt.
