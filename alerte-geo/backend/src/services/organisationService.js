@@ -89,6 +89,7 @@ async function verifierOrganisation({ id, decision, motif, adminId }) {
   return db.one(
     `UPDATE organisations
      SET statut_verification = $/decision/,
+         valide_disparitions = valide_disparitions AND $/decision/ = 'verifie',
          verifie_par         = $/adminId/,
          verifie_at          = NOW(),
          motif_rejet         = CASE WHEN $/decision/ = 'rejete' THEN $/motif/ ELSE NULL END

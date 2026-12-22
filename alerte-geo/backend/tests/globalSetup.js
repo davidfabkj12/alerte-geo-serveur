@@ -29,6 +29,7 @@ module.exports = async function() {
 
     // Supprimer les tables et types dans le bon ordre
     await db.none(`
+      DROP TABLE IF EXISTS disparitions          CASCADE;
       DROP TABLE IF EXISTS notifications          CASCADE;
       DROP TABLE IF EXISTS historique_incidents   CASCADE;
       DROP TABLE IF EXISTS proches                CASCADE;
@@ -39,6 +40,7 @@ module.exports = async function() {
       DROP TABLE IF EXISTS organisations          CASCADE;
       DROP TABLE IF EXISTS secouristes            CASCADE;
       DROP TABLE IF EXISTS citoyens               CASCADE;
+      DROP TABLE IF EXISTS villes                CASCADE;
       DROP TABLE IF EXISTS utilisateurs           CASCADE;
       DROP TYPE  IF EXISTS role_enum              CASCADE;
       DROP TYPE  IF EXISTS type_incident_enum     CASCADE;
