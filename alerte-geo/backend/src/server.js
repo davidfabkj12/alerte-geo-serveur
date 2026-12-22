@@ -10,6 +10,7 @@ const utilisateurRoutes = require('./routes/utilisateurs')
 const spatialRoutes     = require('./routes/spatial')
 const procheRoutes      = require('./routes/proches')
 const organisationRoutes = require('./routes/organisations')
+const disparitionRoutes = require('./routes/disparitions')
 const mqttConfig        = require('./config/mqtt')
 const { db }            = require('./config/database')
 const { authenticate }  = require('./middleware/auth')
@@ -60,6 +61,7 @@ app.use('/api/utilisateurs', utilisateurRoutes)
 app.use('/api/spatial',      spatialRoutes)
 app.use('/api/proches',      procheRoutes)
 app.use('/api/organisations', organisationRoutes)
+app.use('/api/disparitions', disparitionRoutes)
 
 // GET /api/config/urgence — numéros d'urgence affichés par l'app citoyen quand
 // aucun secouriste n'est disponible. Configurés par le déploiement

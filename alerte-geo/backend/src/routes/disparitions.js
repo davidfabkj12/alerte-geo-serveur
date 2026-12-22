@@ -1,0 +1,54 @@
+const router = require('express').Router()
+const { body, param } = require('express-validator')
+const { authenticate, authorize } = require('../middleware/auth')
+const { validate } = require('../middleware/validation')
+const service = require('../services/disparitionService')
+
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+}, authenticate)
+
+const lecteur = authorize('citoyen', 'secouriste', 'organisation', 'admin')
+const gestion = authorize('organisation', 'admin')
+const identifiant = param('id').isUUID()
+const texte = (champ, max) => body(champ).isString().bail().trim().isLength({ min: 1, max })
+const motif = texte('motif', 1000)
+
+function repondre(operation, status = 200) {
+  return async (req, res, next) => {
+    try {
+      const data = await operation(req)
+      res.status(status).json({ success: true, data })
+    } catch (err) {
+      next(err)
+    }
+  }
+}
+
+router.post('/', authorize('citoyen'), [
+  body('ville_id').isString().bail().isUUID(),
+  texte('prenom', 100),
+  body('age').custom(age => Number.isInteger(age) && age >= 0 && age <= 32767),
+  texte('signalement', 2000),
+  texte('dernier_lieu', 500),
+  body('disparition_at').isString().bail().isISO8601({ strict: true, strictSeparator: true })
+    .matches(/T.*(Z|[+-]\d\d:\d\d)$/).custom(date => Date.parse(date) <= Date.now()),
+  body('telephone_famille').isString().bail().trim().matches(/^\+?[0-9]{9,15}$/)
+], validate, repondre(req => service.declarer(req.user, req.body), 201))
+
+router.get('/', lecteur, repondre(req => service.consulter(req.user)))
+router.get('/:id', lecteur, identifiant, validate, repondre(req => service.consulter(req.user, req.params.id)))
+
+function decision(action) {
+  return repondre(req => service.decider(req.user, req.params.id, action, ['retiree', 'refusee'].includes(action) ? req.body.motif : null))
+}
+
+router.post('/:id/valider', gestion, identifiant,
+  body('telephone_confirme').custom(valeur => valeur === true), validate, decision('validee'))
+router.post('/:id/refuser', gestion, identifiant, motif, validate, decision('refusee'))
+router.post('/:id/retirer', gestion, identifiant, motif, validate, decision('retiree'))
+router.post('/:id/prolonger', gestion, identifiant, validate, decision('prolongation'))
+router.post('/:id/cloturer', gestion, identifiant, validate, decision('cloturee'))
+
+module.exports = router

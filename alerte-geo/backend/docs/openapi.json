@@ -3173,6 +3173,401 @@
           }
         }
       }
+    },
+    "/api/disparitions": {
+      "get": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Lister les disparitions",
+        "description": "Citoyen de la ville, secouriste en service dans son rayon, organisation habilitée locale ou admin global. Fiches actives uniquement. Les gestionnaires voient aussi les demandes en attente et le contact à confirmer. Avant validation, afficher « Signalement non encore vérifié » et numero_urgence au citoyen. Après validation, telephone_famille et telephone_organisation si disponible. Afficher « Ne versez jamais d’argent à un inconnu. ».",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Déclarer une disparition",
+        "description": "Citoyen. Âge à la disparition. Avant 18 ans, diffusion non vérifiée pendant sept jours. Sinon attente de validation. Création suspendue jusqu’au raccordement du dépôt photo.",
+        "responses": {
+          "201": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "503": {
+            "description": "Dépôt sécurisé des photos indisponible"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ville_id",
+                  "prenom",
+                  "age",
+                  "signalement",
+                  "dernier_lieu",
+                  "disparition_at",
+                  "telephone_famille"
+                ],
+                "properties": {
+                  "ville_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "prenom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "age": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32767
+                  },
+                  "signalement": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "dernier_lieu": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "disparition_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "telephone_famille": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{9,15}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disparitions/{id}": {
+      "get": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Consulter",
+        "description": "Citoyen de la ville, secouriste en service dans son rayon, organisation habilitée locale ou admin global. Fiches actives uniquement. Les gestionnaires voient aussi les demandes en attente et le contact à confirmer. Avant validation, afficher « Signalement non encore vérifié » et numero_urgence au citoyen. Après validation, telephone_famille et telephone_organisation si disponible. Afficher « Ne versez jamais d’argent à un inconnu. ».",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/disparitions/{id}/valider": {
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Valider après confirmation du numéro familial",
+        "description": "Organisation habilitée de la ville ou admin.",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
+          },
+          "409": {
+            "description": "Fiche expirée ou transition impossible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "telephone_confirme"
+                ],
+                "properties": {
+                  "telephone_confirme": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disparitions/{id}/refuser": {
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Refuser avant validation",
+        "description": "Organisation habilitée de la ville ou admin.",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
+          },
+          "409": {
+            "description": "Fiche expirée ou transition impossible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "motif"
+                ],
+                "properties": {
+                  "motif": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disparitions/{id}/retirer": {
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Retirer une diffusion",
+        "description": "Organisation habilitée de la ville ou admin.",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
+          },
+          "409": {
+            "description": "Fiche expirée ou transition impossible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "motif"
+                ],
+                "properties": {
+                  "motif": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/disparitions/{id}/prolonger": {
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Prolonger la diffusion de sept jours",
+        "description": "Organisation habilitée de la ville ou admin.",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
+          },
+          "409": {
+            "description": "Fiche expirée ou transition impossible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/disparitions/{id}/cloturer": {
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Clôturer une diffusion",
+        "description": "Organisation habilitée de la ville ou admin.",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data"
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
+          },
+          "409": {
+            "description": "Fiche expirée ou transition impossible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
