@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lushisure · Revue des interfaces</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e8eff2;color:#132e42;font:16px/1.45 Lato,Arial,sans-serif}
+header{background:#102c3f;color:white;padding:18px 5%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+strong{font-size:21px;letter-spacing:-.6px}
+svg{vertical-align:middle;margin-right:9px}
+small,label{font-size:14px;font-weight:bold}
+main{max-width:1050px;margin:auto;padding:24px 16px}
+nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+button,select,.action{font:inherit;font-weight:bold;border:1px solid #adbec7;background:white;color:inherit;min-height:48px;border-radius:12px;padding:10px 16px;cursor:pointer}
+button[aria-pressed=true],.action{background:#123b51;color:white;border-color:transparent}
+button:hover{box-shadow:0 0 0 2px #608b99}
+:focus-visible{outline:3px solid #1566cc;outline-offset:4px}
+h1,h2,p{margin:0 0 12px}
+h1{font-size:clamp(24px,4vw,34px);letter-spacing:-1px}
+h2{font-size:21px;line-height:1.25}
+p{color:#465e6b}
+.intro{margin:26px 0 18px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,370px));gap:32px;justify-content:center}
+article{background:#fff;border-radius:22px;box-shadow:0 10px 28px #14374c0c;overflow:hidden}
+.top{padding:20px;border-bottom:1px solid #dde6eb}
+.content{padding:22px}
+.tag{display:inline-block;background:#ddf5ed;color:#085946;padding:6px 10px;border-radius:9px;font-size:14px;font-weight:bold}
+.notice.wait{color:#774200;background:#fff0ce}
+.notice{padding:18px;border-radius:16px;margin:18px 0;background:#edf4f8}
+.notice p{margin:0;color:inherit}
+.green{color:#085946;background:#ddf5ed}
+.action{text-align:center;cursor:default;margin:12px 0}
+.danger{background:white;color:#95202b;border-color:#b95961}
+.sos{border-radius:50%;background:#bf2031;color:white;display:grid;place-items:center;font-size:40px;font-weight:900;width:148px;height:148px;box-shadow:0 0 0 9px #ffe3e4;margin:28px auto}
+.center{text-align:center}
+footer{margin-top:22px;text-align:center;color:#495f6c;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:14px;margin:18px 0}
+.stat{padding:20px;background:#f0f5f8;border-radius:14px}
+.stat b{display:block;font-size:36px}
+.line{padding:16px 0;border-top:1px solid #d6e1e6}
+.bar{height:12px;border-radius:6px;background:#e9eff2;margin:8px 0 20px}
+.bar div{background:#087765;height:100%;border-radius:inherit}
+[hidden]{display:none}
+@media(max-width:730px){.pair{grid-template-columns:minmax(0,390px);gap:16px}nav button{flex:auto}select{max-width:100%}.content{padding:17px}}
+</style>
+<header><strong><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#9cf1d7"/><path d="M5 18h7l4-10 5 20 4-10h6" stroke="#102c3f" stroke-width="3" fill="none"/></svg>Lushisure</strong><small>Maquette interactive · Données fictives</small></header>
+<main>
+<nav aria-label="Interfaces">
+<button aria-pressed="true">Citoyen et secouriste</button>
+<button aria-pressed="false">Organisation</button>
+<button aria-pressed="false">Administration</button>
+</nav>
+<section>
+<div class="row intro"><h1>Du SOS à l’arrivée</h1>
+<label>Étape simulée
+<select id="step"><option>Avant le SOS</option><option selected>En attente</option><option>Acceptée</option><option>En route</option><option>Sur place</option></select></label></div>
+<div class="pair" aria-live="polite">
+<article>
+<div class="top row"><strong>Citoyen</strong><span class="tag">Connecté</span></div>
+<div class="content" id="citizen"></div>
+</article>
+<article>
+<div class="top row"><strong>Secouriste</strong><span class="tag">En service</span></div>
+<div class="content" id="responder"></div>
+</article>
+</div>
+</section>
+<section hidden>
+<h1 class="intro">Organisation</h1>
+<article><div class="top row"><strong>Équipe de Lubumbashi</strong><span class="tag">1 membre en service</span></div>
+<div class="content"><div class="row"><h2>Suivi des secouristes</h2>
+<label>Profil <select id="profile"><option>Aline</option><option>Joël</option></select></label></div>
+<div id="schedule" aria-live="polite"></div>
+</div></article>
+</section>
+<section hidden>
+<h1 class="intro">Administration</h1>
+<article><div class="top row"><strong>Alertes à Lubumbashi</strong>
+<label>Période <select id="period"><option>24 dernières heures</option><option>30 derniers jours</option></select></label></div>
+<div class="content" aria-live="polite" id="stats"></div></article>
+</section>
+<footer>Seuls les sélecteurs et les onglets sont actifs. Aucun SOS ni appel ne peut partir.</footer>
+</main>
+<script>
+const get = id => document.getElementById(id)
+const buttons = document.querySelectorAll('nav button')
+buttons.forEach((button, i) => button.onclick = () => {
+  buttons.forEach((b, j) => b.setAttribute('aria-pressed', i === j))
+  document.querySelectorAll('section').forEach((s, j) => s.hidden = i !== j)
+})
+
+function scenario() {
+  const i = get('step').selectedIndex
+  const stages = [
+    ['Besoin de secours ?', 'Position disponible', 'En attente de mission', 'Vous recevrez ici les nouvelles propositions.'],
+    ['SOS reçu par le serveur', 'Aucun secouriste n’a encore accepté votre demande.', 'Nouvelle proposition', 'Vous pouvez accepter ou décliner cette mission.'],
+    ['SOS accepté', 'Un secouriste a accepté votre demande. Son départ reste à confirmer.', 'Mission attribuée', 'Vous avez accepté cette mission.'],
+    ['Secouriste en route', 'Le secouriste a signalé son départ.', 'En route', 'Signalez votre arrivée une fois sur place.'],
+    ['Secouriste sur place', 'Le secouriste a confirmé son arrivée.', 'Sur place', 'Vous avez confirmé votre arrivée.']
+  ]
+  const [titre, detail, mission, consigne] = stages[i]
+  const action = (text, style='') => '<div class="action '+style+'">'+text+'</div>'
+  const info = (text, style) => '<div class="notice '+style+'"><p>'+text+'</p></div>'
+  get('citizen').innerHTML = '<h2>'+titre+'</h2>'+info(detail, i === 1 ? 'wait' : 'green')+
+    (i === 0 ? '<b>Incident médical</b><div class="sos">SOS</div><p class="center">Maintenez le bouton 3 secondes pour envoyer une alerte.</p>' :
+    '<p>Urgence médicale · Lubumbashi</p>'+action(i === 1 ? 'Annuler l’alerte' : 'Appeler le secouriste', i === 1 ? 'danger' : ''))
+  get('responder').innerHTML = '<h2>'+mission+'</h2>'+
+    (i ? '<b>Urgence médicale</b><p>Lubumbashi</p>' : '')+info(consigne, '')+
+    (i ? action(['','Prendre en charge','Démarrer','Sur place','Clôturer'][i]) : '')+
+    (i === 1 ? '<p class="center">Décliner</p>' : '')
+}
+function organisation() {
+  const actif = get('profile').selectedIndex === 0
+  const horaires = actif ? 'Lundi · 08 h – 18 h' : 'Aucun créneau déclaré'
+  get('schedule').innerHTML = '<div class="grid"><div class="stat">Disponibilité<h2>'+
+    (actif ? 'En service' : 'Hors service')+'</h2></div><div class="stat">Horaires<h2>'+horaires+
+    '</h2></div></div><h2>Historique des missions</h2>'+
+    (actif ? ['14 h 30','09 h 10'].map(t => '<div class="line row"><b>'+t+
+    ' · Urgence médicale</b><span class="tag">Acceptée</span></div>').join('') : '<p>Aucune mission attribuée.</p>')
+}
+function administration() {
+  const counts = get('period').selectedIndex ? [12,7,3,2] : [2,1,1,0]
+  const total = counts.reduce((a,b) => a+b)
+  const cards = [total,1,1,total-2].map((n,i) => '<div class="stat">'+
+    ['Total','En attente','En cours','Clôturées'][i]+'<b>'+n+'</b></div>').join('')
+  get('stats').innerHTML = '<div class="grid">'+cards+'</div><h2>Par type d’incident</h2>'+
+    counts.map((n,i) => '<div class="row">'+['Médical','Sécurité','Incendie','Accident'][i]+
+      '<b>'+n+'</b></div><div class="bar"><div style="width:'+100*n/total+'%"></div></div>').join('')
+}
+get('step').onchange = scenario
+get('profile').onchange = organisation
+get('period').onchange = administration
+scenario()
+organisation()
+administration()
+</script>
+</html>
