@@ -213,7 +213,12 @@ const disparitions = (() => {
       form.elements.actionChoisie.disabled = true
       try {
         await requete(chemin + '/' + action, 'POST', { motif, telephone_confirme: action === 'valider' })
-        if (selection === f) dialogue.close()
+        // L'événement « close » arrive après coup : sans cela, la veille relancée juste après
+        // verrait encore cette fiche sélectionnée et annoncerait à tort qu'elle a changé.
+        if (selection === f) {
+          selection = null
+          dialogue.close()
+        }
         const resultats = { valider: 'Signalement validé.', refuser: 'Signalement refusé.', retirer: 'Diffusion retirée.', prolonger: 'Diffusion prolongée de 7 jours.', cloturer: 'Fiche clôturée.' }
         $('dp-info').textContent = resultats[action]
         precedente = null
