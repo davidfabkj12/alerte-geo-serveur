@@ -241,3 +241,79 @@ test('deux traitements simultanés réservent une seule fois, une fiche expirée
   expect(fcm).toHaveBeenCalledTimes(1)
   expect(await file()).toHaveLength(0)
 })
+
+const entretien = () => require('../../src/services/entretienDisparitions')
+const portrait = nom => path.join(dossier, 'disparitions', nom)
+
+test('expiration concurrente, retrait unique et effacement du portrait après commit', async () => {
+  const { body: { data } } = await declarer(13).expect(201)
+  const { photo_fichier } = await db.one(`UPDATE disparitions SET diffusion_at=NOW()-interval '8 days',
+    expiration_at=NOW()-interval '1 day' WHERE id=$1 RETURNING photo_fichier`, [data.id])
+  expect(fs.existsSync(portrait(photo_fichier))).toBe(true)
+  const { traiter } = entretien()
+  await Promise.all([traiter(), traiter()])
+  const fiche = await db.one('SELECT * FROM disparitions WHERE id=$1', [data.id])
+  expect(fiche).toMatchObject({ statut: 'expiree', telephone_famille: null, photo_fichier: null })
+  expect(fiche.cloture_at).toEqual(fiche.expiration_at)
+  expect(fs.existsSync(portrait(photo_fichier))).toBe(false)
+  const retraits = await file()
+  expect(retraits).toMatchObject([{ evenement: 'retiree' }])
+  await traiter()
+  expect(await file()).toEqual(retraits)
+})
+
+test('six mois après clôture, la purge efface aussi la file, sans toucher aux autres fiches', async () => {
+  const ids = []
+  for (const mois of [5, 6]) {
+    const { body: { data } } = await declarer(13).expect(201)
+    await api('admin', '/' + data.id + '/cloturer', 'post').expect(200)
+    await db.none("UPDATE disparitions SET cloture_at=NOW()-make_interval(months=>$2)-interval '1 day' WHERE id=$1", [data.id, mois])
+    ids.push(data.id)
+  }
+  await declarer(18).expect(201)
+  const { body: { data } } = await declarer(12).expect(201)
+  await db.none(`UPDATE disparitions SET diffusion_at=NOW()-interval '8 days',
+    expiration_at=NOW()+interval '6 days' WHERE id=$1`, [data.id])
+  await entretien().traiter()
+  const restantes = await db.any('SELECT id, statut FROM disparitions WHERE ville_id=$1 ORDER BY statut', [ville])
+  expect(restantes).toMatchObject([{ id: ids[0], statut: 'cloturee' }, { statut: 'en_attente' },
+    { id: data.id, statut: 'non_verifiee' }])
+  expect((await file()).some(ligne => ligne.disparition_id === ids[1])).toBe(false)
+})
+
+test('le rattrapage conserve les portraits liés, les dépôts récents et les fichiers étrangers', async () => {
+  const { body: { data } } = await declarer(18).expect(201)
+  const { photo_fichier } = await db.one('SELECT photo_fichier FROM disparitions WHERE id=$1', [data.id])
+  const ancien = portrait(require('crypto').randomUUID() + '.jpg')
+  const recent = portrait(require('crypto').randomUUID() + '.jpg')
+  const autreFichier = portrait('conserver.jpg')
+  for (const fichier of [ancien, recent, autreFichier]) fs.writeFileSync(fichier, jpeg)
+  for (const fichier of [ancien, portrait(photo_fichier), autreFichier]) fs.utimesSync(fichier, 1, 1)
+  await entretien().nettoyerOrphelins()
+  expect(fs.existsSync(ancien)).toBe(false)
+  for (const fichier of [recent, portrait(photo_fichier), autreFichier]) expect(fs.existsSync(fichier)).toBe(true)
+})
+
+test('un renouvellement sous verrou empêche le balayage de clôturer la fiche', async () => {
+  const { body: { data } } = await declarer(14).expect(201)
+  await db.none(`UPDATE disparitions SET diffusion_at=NOW()-interval '8 days',
+    expiration_at=NOW()-interval '1 second' WHERE id=$1`, [data.id])
+  await db.tx(async t => {
+    await t.none("UPDATE disparitions SET expiration_at=NOW()+interval '7 days' WHERE id=$1", [data.id])
+    await entretien().traiter()
+  })
+  await entretien().traiter()
+  await api('citoyen', '/' + data.id + '/photo').expect(200)
+  expect(await file()).toMatchObject([{ evenement: 'nouvelle' }])
+})
+
+test('un adulte validé expire avec suppression du numéro confirmé', async () => {
+  const { body: { data } } = await declarer(18).expect(201)
+  await api('admin', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true }).expect(200)
+  await db.none(`UPDATE disparitions SET diffusion_at=NOW()-interval '7 days',
+    expiration_at=NOW() WHERE id=$1`, [data.id])
+  await entretien().traiter()
+  expect(await db.one('SELECT statut, telephone_famille FROM disparitions WHERE id=$1', [data.id]))
+    .toEqual({ statut: 'expiree', telephone_famille: null })
+  expect(await file()).toMatchObject([{ evenement: 'retiree' }])
+})

@@ -36,3 +36,23 @@ FROM diffusion_disparitions GROUP BY canal;
 Pour revenir en arrière, arrêter les écritures, vider la file par livraison,
 arrêter le serveur puis appliquer `src/config/migrations/retour/016_diffusion_disparitions.sql`
 avant de restaurer le code précédent. Le script refuse de perdre des envois.
+
+## Expiration et conservation
+
+Au démarrage puis dix secondes après chaque passage, le serveur traite au plus
+100 échéances et 100 suppressions. Les verrous occupés sont ignorés jusqu’au
+prochain passage. Les SOS et les envois suivent leurs propres minuteries.
+
+À l’échéance de diffusion, prolongations comprises, le serveur clôt la fiche à
+la date prévue, efface le numéro et la référence du portrait et programme le
+retrait. Il supprime ensuite le fichier. Une fiche en attente de validation sans
+échéance de diffusion reste en attente. Six mois calendaires après la clôture
+(calcul en UTC), la fiche et les envois encore associés sont supprimés de la
+base active. Les sauvegardes existantes suivent leur propre durée de rétention.
+
+Au démarrage puis toutes les heures, le serveur recherche les portraits JPEG
+nommés par le serveur dans le répertoire privé des disparitions. Il supprime
+les fichiers sans référence datant de plus d’une heure afin de rattraper les
+interruptions entre les écritures SQL et disque. Réserver ce répertoire à une
+seule base. Lors d’une restauration, arrêter le backend jusqu’à ce que la base
+et le volume correspondant soient tous deux restaurés.

@@ -60,4 +60,4 @@ async function supprimer(nom) {
   }
 }
 
-module.exports = { enregistrer, lire, supprimer }
+module.exports = { enregistrer, lire, supprimer, dossier }
