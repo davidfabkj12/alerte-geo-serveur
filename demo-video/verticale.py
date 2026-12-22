@@ -22,20 +22,24 @@ def titre(texte, y, taille, couleur="white"):
             f"fontcolor={couleur}:x=(w-tw)/2:y={y}")
 
 
-def montage(sos, disparitions, sortie):
+def montage(sos, disparitions, sortie, sequence=plans):
     with TemporaryDirectory() as dossier:
         fichiers = []
-        for i, (nom, haut, accroche, ligne1, ligne2) in enumerate(plans):
-            source = (disparitions if i in (5, 6) else sos) / (nom + ".png")
+        for i, (nom, haut, accroche, ligne1, ligne2) in enumerate(sequence):
+            source = (disparitions if nom in ("c-liste", "c-detail-validee") else sos) / (nom + ".png")
             clip = Path(dossier) / f"{i}.mp4"
+            cadrage = f"scale=540:1200,crop=540:540:0:{haut}"
+            if nom in ("org-suivi", "admin-tableau"):
+                gauche = 373 if nom == "org-suivi" else 250
+                cadrage = f"scale=1366:820,crop=620:620:{gauche}:{haut}"
             filtres = [
-                "scale=540:1200", f"crop=540:540:0:{haut}", "scale=612:612",
+                cadrage, "scale=612:612",
                 "pad=720:1280:54:290:0x092436", "setsar=1",
                 titre("Lushisure", 76, 40, "0x62efc3"),
                 titre(accroche, 175, 49),
                 titre(ligne1, 966, 33), titre(ligne2, 1016, 33),
                 titre("DÉMONSTRATION   /   DONNÉES FICTIVES", 1130, 21, "0xa3c5d7"),
-                f"drawbox=x=54:y=1190:w={612*(i+1)//len(plans)}:h=5:c=0x62efc3:t=fill",
+                f"drawbox=x=54:y=1190:w={612*(i+1)//len(sequence)}:h=5:c=0x62efc3:t=fill",
                 "fade=in:d=0.2", "fade=out:st=4.75:d=0.25",
             ]
             subprocess.run(["ffmpeg", "-loglevel", "error", "-loop", "1", "-i", source,

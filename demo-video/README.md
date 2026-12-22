@@ -67,3 +67,22 @@ et c-surplace.png. Le second contient c-liste.png et c-detail-validee.png.
 Les recadrages dépendent de la position des éléments à l’écran. Vérifier
 chaque plan avant diffusion, en particulier les coordonnées et les téléphones.
 Garder les captures et le rendu hors du dépôt.
+
+## Démo avec narration française et musique
+
+Cette variante de 50 secondes ajoute deux captures fictives de 1366 × 820
+dans le dossier SOS, org-suivi.png et admin-tableau.png. Le script compose
+un accompagnement instrumental et synchronise chaque phrase avec son plan.
+La voix synthétique française est produite localement avec Piper et le modèle
+fr_FR-siwis-medium. Installer NumPy et rendre disponible la commande piper
+qui accepte les options --length_scale et --sentence_silence. Placer le fichier
+.onnx.json à côté du modèle .onnx.
+
+```sh
+python3 demo-video/sonore.py /chemin/sos /chemin/disparitions \
+  /chemin/fr_FR-siwis-medium.onnx /tmp/Lushisure-demo.mp4
+```
+
+Si une phrase dépasse 4,65 secondes, raccourcir la réplique correspondante
+dans sonore.py. Avant diffusion, écouter la prononciation du nom Lushisure
+et vérifier les recadrages des deux portails.
