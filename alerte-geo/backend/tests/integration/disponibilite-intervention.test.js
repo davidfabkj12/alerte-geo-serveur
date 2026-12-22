@@ -109,10 +109,25 @@ describe('Disponibilité demandée pendant une intervention', () => {
     expect(res.body.data.statut).toBe('en_intervention')
   })
 
+  test('une proposition obsolète ne transfère pas une alerte déjà rattachée', async () => {
+    const { sec } = await secouristeEnIntervention()
+    const autre = await creerSecouriste({ statut: 'hors_service', position: LIEU })
+    const doublon = await creerSos()
+    await proposerA(doublon, autre.secouristeId)
+    await accepter(autre, doublon).expect(409)
+    const alerte = await db.one('SELECT secouriste_id FROM alertes WHERE id=$1', [doublon])
+    expect(alerte.secouriste_id).toBe(sec.secouristeId)
+    expect(await statutEnBase(autre)).toBe('hors_service')
+  })
+
   test('acceptation et « en service » simultanés — jamais disponible', async () => {
     for (let i = 0; i < 5; i++) {
       const sec = await creerSecouriste({ statut: 'hors_service', position: LIEU })
-      const alerteId = await creerSos()
+      // Espacer les incidents pour que le suivant ne soit pas rattaché
+      // automatiquement au secouriste de l’itération précédente.
+      const alerteId = await creerSos(i * 0.005)
+      const alerte = await db.one('SELECT secouriste_id FROM alertes WHERE id=$1', [alerteId])
+      expect(alerte.secouriste_id).toBeNull()
       await proposerA(alerteId, sec.secouristeId)
 
       const [reponse, statut] = await Promise.all([accepter(sec, alerteId), changerStatut(sec, 'en_service')])

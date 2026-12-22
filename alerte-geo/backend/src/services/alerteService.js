@@ -809,13 +809,25 @@ async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
     }
 
     const alerte = await t.oneOrNone(
-      `SELECT id, statut, secouriste_id, type_incident, latitude, longitude, description
+      `SELECT id, statut, secouriste_id, alerte_liee_id, type_incident, latitude, longitude, description
        FROM alertes WHERE id = $1 FOR UPDATE`,
       [alerteId]
     )
     if (!alerte) {
       const err = new Error('Alerte introuvable')
       err.status = 404
+      throw err
+    }
+
+    // Une réponse perdue peut amener le titulaire à répéter son acceptation
+    // avant le démarrage. Le verrou garantit une seule écriture dans l’audit.
+    if (alerte.secouriste_id) {
+      const reprise = decision === 'accepter' && alerte.statut === 'en_attente' &&
+        alerte.secouriste_id === sec.id && !alerte.alerte_liee_id
+      if (reprise) return { statut: 'acceptee' }
+
+      const err = new Error('Cette alerte est déjà attribuée')
+      err.status = 409
       throw err
     }
 
@@ -896,6 +908,7 @@ async function getAlerteById(id) {
   const alerte = await db.oneOrNone(`
     SELECT
       a.id, a.type_incident, a.statut,
+      (a.secouriste_id IS NOT NULL) AS attribuee,
       a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
       a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at,
       a.rapport_texte, a.rapport_at,
