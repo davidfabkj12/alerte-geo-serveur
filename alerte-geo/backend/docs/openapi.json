@@ -3201,7 +3201,7 @@
           "Disparitions"
         ],
         "summary": "Déclarer une disparition",
-        "description": "Citoyen. Âge à la disparition. Avant 18 ans, diffusion non vérifiée pendant sept jours. Sinon attente de validation. Création suspendue jusqu’au raccordement du dépôt photo.",
+        "description": "Citoyen. Âge à la disparition. Avant 18 ans, diffusion non vérifiée pendant sept jours. Sinon attente de validation. Photo JPEG ou PNG obligatoire, jusqu’à 5 Mio et 50 mégapixels. Réencodée en JPEG sans métadonnées.",
         "responses": {
           "201": {
             "description": "Succès, résultat dans data"
@@ -3215,14 +3215,14 @@
           "403": {
             "description": "Rôle, habilitation ou ville insuffisants"
           },
-          "503": {
-            "description": "Dépôt sécurisé des photos indisponible"
+          "413": {
+            "description": "Photo trop volumineuse"
           }
         },
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
                 "type": "object",
                 "required": [
@@ -3232,7 +3232,8 @@
                   "signalement",
                   "dernier_lieu",
                   "disparition_at",
-                  "telephone_famille"
+                  "telephone_famille",
+                  "photo"
                 ],
                 "properties": {
                   "ville_id": {
@@ -3263,6 +3264,10 @@
                   "telephone_famille": {
                     "type": "string",
                     "pattern": "^\\+?[0-9]{9,15}$"
+                  },
+                  "photo": {
+                    "type": "string",
+                    "format": "binary"
                   }
                 }
               }
@@ -3554,6 +3559,51 @@
           },
           "409": {
             "description": "Fiche expirée ou transition impossible"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/disparitions/{id}/photo": {
+      "get": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Consulter le portrait",
+        "description": "Mêmes droits que la fiche. Portrait JPEG sans métadonnées, accès retiré à la clôture ou à l’expiration.",
+        "responses": {
+          "200": {
+            "description": "Portrait sans mise en cache",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Entrée invalide"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Rôle, habilitation ou ville insuffisants"
+          },
+          "404": {
+            "description": "Fiche inaccessible"
           }
         },
         "parameters": [

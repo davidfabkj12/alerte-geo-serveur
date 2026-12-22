@@ -2,6 +2,8 @@ const router = require('express').Router()
 const { body, param } = require('express-validator')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validation')
+const multer = require('multer')
+const { TAILLE_MAX } = require('../config/upload')
 const service = require('../services/disparitionService')
 
 router.use((req, res, next) => {
@@ -26,19 +28,43 @@ function repondre(operation, status = 200) {
   }
 }
 
-router.post('/', authorize('citoyen'), [
+const recevoir = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: TAILLE_MAX, files: 1, fields: 10, fieldSize: 10000, parts: 12 }
+}).single('photo')
+
+function portrait(req, res, next) {
+  recevoir(req, res, err => {
+    if (!err) return next()
+    const taille = err.code === 'LIMIT_FILE_SIZE'
+    res.status(taille ? 413 : 400).json({
+      success: false, message: taille ? 'Photo limitée à 5 Mio' : 'Formulaire photo invalide'
+    })
+  })
+}
+
+router.post('/', authorize('citoyen'), portrait, [
   body('ville_id').isString().bail().isUUID(),
   texte('prenom', 100),
-  body('age').custom(age => Number.isInteger(age) && age >= 0 && age <= 32767),
+  body('age').custom(age => typeof age === 'string' && /^\d{1,5}$/.test(age) && Number(age) <= 32767).toInt(),
   texte('signalement', 2000),
   texte('dernier_lieu', 500),
   body('disparition_at').isString().bail().isISO8601({ strict: true, strictSeparator: true })
     .matches(/T.*(Z|[+-]\d\d:\d\d)$/).custom(date => Date.parse(date) <= Date.now()),
   body('telephone_famille').isString().bail().trim().matches(/^\+?[0-9]{9,15}$/)
-], validate, repondre(req => service.declarer(req.user, req.body), 201))
+], validate, repondre(req => service.declarer(req.user, req.body, req.file?.buffer), 201))
 
 router.get('/', lecteur, repondre(req => service.consulter(req.user)))
 router.get('/:id', lecteur, identifiant, validate, repondre(req => service.consulter(req.user, req.params.id)))
+
+router.get('/:id/photo', lecteur, identifiant, validate, async (req, res, next) => {
+  try {
+    const image = await service.consulter(req.user, req.params.id, true)
+    res.type('image/jpeg').send(image)
+  } catch (err) {
+    next(err)
+  }
+})
 
 function decision(action) {
   return repondre(req => service.decider(req.user, req.params.id, action, ['retiree', 'refusee'].includes(action) ? req.body.motif : null))
