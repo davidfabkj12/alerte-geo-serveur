@@ -261,6 +261,8 @@ async function relancerDispatch(alerte) {
 
   const { candidat, refus } = resultat
   publierProposition(alerte, candidat, refus)
+  // Identifiants seulement : le journal ne contient pas le nom du secouriste.
+  console.log(`Alerte ${alerte.id} re-proposée → secouriste ${candidat.id} (${Math.round(candidat.distance_metres)} m, ${refus} refus)`)
   publish(`alertes/nouvelle/${alerte.id}`, {
     id: alerte.id, type_incident: alerte.type_incident,
     latitude: alerte.latitude, longitude: alerte.longitude,
@@ -515,7 +517,7 @@ async function creerAlerte({
       // répondre via PATCH /api/alertes/:id/repondre, sinon la proposition expire
       // (voir expirerPropositions) et l'alerte est relancée vers le suivant.
       await proposerA(alerte, candidat, 0)
-      console.log(`Alerte proposée → secouriste ${candidat.prenom} ${candidat.nom} (${candidat.distance_metres}m)`)
+      console.log(`Alerte ${alerte.id} proposée → secouriste ${candidat.id} (${Math.round(candidat.distance_metres)} m)`)
     } else {
       // Personne dans le rayon : citoyen prévenu, alerte re-proposée par le
       // balayage périodique dès qu'un secouriste se libère.

@@ -33,6 +33,8 @@ const { creerSecouriste } = require('../helpers/secouristeTest')
 // Zones isolées (est de la RDC), une par scénario.
 const ZONE_ESCALADE = { lat: 3.10, lng: 25.10 }
 const ZONE_RAYON    = { lat: 3.50, lng: 26.50 }
+const ZONE_JOURNAL_ENVOI   = { lat: 3.90, lng: 27.50 }
+const ZONE_JOURNAL_RELANCE = { lat: 4.30, lng: 28.50 }
 
 let n = 0
 function uid() { n++; return `${Date.now()}${n}` }
@@ -123,6 +125,46 @@ describe('Escalade : aucun secouriste disponible', () => {
     const res = await envoyerAlerte(cit.token, ZONE_RAYON)
     expect(res.status).toBe(201)
     expect(res.body.data.secouriste).toBeNull()
+  })
+})
+
+describe('Journal des propositions : identifiants, sans nom', () => {
+  let journal
+  beforeEach(() => { journal = jest.spyOn(console, 'log').mockImplementation(() => {}) })
+  afterEach(() => journal.mockRestore())
+  const lignes = () => journal.mock.calls.map(args => args.join(' '))
+
+  test('le premier envoi écrit une ligne par identifiants, sans le nom du secouriste', async () => {
+    const sec = await creerSecouriste({
+      statut: 'en_service',
+      position: { lat: ZONE_JOURNAL_ENVOI.lat + 0.01, lng: ZONE_JOURNAL_ENVOI.lng }
+    })
+    const cit = await creerCitoyen()
+    const res = await envoyerAlerte(cit.token, ZONE_JOURNAL_ENVOI)
+    expect(res.status).toBe(201)
+    const alerteId = res.body.data.alerte.id
+
+    expect(lignes()).toContainEqual(
+      expect.stringMatching(new RegExp(`^Alerte ${alerteId} proposée → secouriste ${sec.secouristeId} \\(\\d+ m\\)$`)))
+    expect(lignes().join('\n')).not.toContain('Sec Helper')
+  })
+
+  test('la relance par le balayage écrit aussi sa ligne', async () => {
+    const cit = await creerCitoyen()
+    const res = await envoyerAlerte(cit.token, ZONE_JOURNAL_RELANCE)
+    expect(res.body.data.secouriste).toBeNull()
+    const alerteId = res.body.data.alerte.id
+    await db.none(`UPDATE alertes SET created_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [alerteId])
+
+    const sec = await creerSecouriste({
+      statut: 'en_service',
+      position: { lat: ZONE_JOURNAL_RELANCE.lat + 0.01, lng: ZONE_JOURNAL_RELANCE.lng }
+    })
+    await relancerAlertesSansSecouriste()
+
+    expect(lignes()).toContainEqual(
+      expect.stringMatching(new RegExp(`^Alerte ${alerteId} re-proposée → secouriste ${sec.secouristeId} \\(\\d+ m, 0 refus\\)$`)))
+    expect(lignes().join('\n')).not.toContain('Sec Helper')
   })
 })
 
