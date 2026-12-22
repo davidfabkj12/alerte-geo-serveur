@@ -20,8 +20,13 @@ services:
   backend:
     ports: !reset []
     environment:
+      NODE_ENV: production
+      FCM_MODE: production
+      FCM_CREDENTIALS: /run/secrets/firebase
       TRUST_PROXY: "1"
       CORS_ORIGINS: "https://${DOMAINE:?définir DOMAINE dans .env}"
+    secrets:
+      - firebase
 
   caddy:
     image: caddy:2-alpine
@@ -62,3 +67,7 @@ volumes:
   caddy_data:
   caddy_config:
   sauvegardes:
+
+secrets:
+  firebase:
+    file: ${FCM_SECRET_FILE:-./secrets/firebase.json}

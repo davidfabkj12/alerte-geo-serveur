@@ -120,6 +120,19 @@ le port à l'adresse, par exemple `index.html?port=3005`.
 
 ## Mettre en production
 
+Activez l’[API Firebase Cloud Messaging HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)
+dans le projet des applications. Fournissez au serveur un compte de service autorisé à
+envoyer des messages dans ce projet. Indiquez dans le fichier local `.env` le chemin
+absolu `FCM_SECRET_FILE` vers son JSON, hors dépôt et lisible par l’UID 1000 du backend.
+Par défaut, Compose utilise `./secrets/firebase.json`. Le montage en lecture seule
+est obligatoire en production. Un fichier absent ou invalide bloque le démarrage.
+Le serveur lancé sans Compose en production lit le chemin dans `FCM_CREDENTIALS`.
+Ne copiez jamais cette clé dans une application, une image Docker ou Git.
+
+En développement, Compose seul utilise `FCM_MODE=local` et laisse les envois FCM en
+attente en l’absence de compte. Isolez les bases locales de la production pour éviter
+de diffuser des fiches de test.
+
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```

@@ -18,3 +18,7 @@ uploads/
 
 # Divers
 .DS_Store
+
+# Compte de service Firebase local
+/secrets/
+*firebase-adminsdk*.json

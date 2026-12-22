@@ -179,3 +179,65 @@ test('aucun fichier résiduel si la ville est inconnue', async () => {
   await declarer(17, { ville_id: require('crypto').randomUUID() }).expect(400)
   expect(fichiers()).toEqual(avant)
 })
+
+const file = () => db.any('SELECT * FROM diffusion_disparitions WHERE ville_id=$1', [ville])
+
+test('diffusion réservée aux adultes validés, retrait prioritaire même pendant une tentative', async () => {
+  const { body: { data } } = await declarer(18).expect(201)
+  expect(await file()).toHaveLength(0)
+  const path = '/' + data.id
+  await api('admin', path + '/valider', 'post').send({ telephone_confirme: true }).expect(200)
+  expect(await file()).toMatchObject([{ evenement: 'nouvelle', canal: 'fcm' }])
+  const { traiter } = require('../../src/services/diffusionDisparitions')
+  const fcm = jest.fn(async () => {
+    await api('admin', path + '/cloturer', 'post').expect(200)
+  })
+  await traiter({ fcm })
+  expect(fcm).toHaveBeenCalledWith(ville, { disparition_id: data.id, evenement: 'nouvelle' })
+  expect(await file()).toMatchObject([{ evenement: 'retiree' }])
+  await traiter({ fcm: async () => {} })
+  expect(await file()).toHaveLength(0)
+})
+
+test('mineur immédiat, MQTT local et reprise FCM indépendante sans contenu personnel', async () => {
+  const sec = comptes.secouriste.id
+  await db.none(`INSERT INTO secouristes (utilisateur_id, organisation_id, statut, position)
+    SELECT $1, id, 'en_service', ST_SetSRID(ST_Point(0,0),4326) FROM organisations
+    WHERE utilisateur_id=$2`, [sec, comptes.organisation.id])
+  try {
+    const { body: { data } } = await declarer(12).expect(201)
+    const { traiter } = require('../../src/services/diffusionDisparitions')
+    const mqtt = jest.fn()
+    const fcm = jest.fn().mockRejectedValueOnce(new Error('indisponible'))
+    await traiter({ fcm, mqtt })
+    expect(mqtt).toHaveBeenCalledWith(sec, { disparition_id: data.id, evenement: 'nouvelle' })
+    expect(await file()).toMatchObject([{ canal: 'fcm', essais: 1 }])
+    await traiter({ fcm, mqtt })
+    expect(fcm).toHaveBeenCalledTimes(1)
+    await db.none('UPDATE diffusion_disparitions SET prochain_at=now() WHERE ville_id=$1', [ville])
+    await traiter({ fcm, mqtt })
+    expect(fcm).toHaveBeenCalledTimes(2)
+    expect(await file()).toHaveLength(0)
+    await api('admin', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true }).expect(200)
+    await db.none("UPDATE secouristes SET statut='hors_service' WHERE utilisateur_id=$1", [sec])
+    await traiter({ fcm, mqtt })
+    expect(mqtt).toHaveBeenCalledTimes(1)
+    expect(fcm).toHaveBeenCalledTimes(3)
+  } finally {
+    await db.none('DELETE FROM secouristes WHERE utilisateur_id=$1', [sec])
+  }
+})
+
+test('deux traitements simultanés réservent une seule fois, une fiche expirée reste silencieuse', async () => {
+  const { traiter } = require('../../src/services/diffusionDisparitions')
+  const fcm = jest.fn()
+  await declarer(16).expect(201)
+  await Promise.all([traiter({ fcm }), traiter({ fcm })])
+  expect(fcm).toHaveBeenCalledTimes(1)
+  const { body: { data } } = await declarer(15).expect(201)
+  await db.none(`UPDATE disparitions SET diffusion_at=NOW()-interval '8 days',
+    expiration_at=NOW()-interval '1 day' WHERE id=$1`, [data.id])
+  await traiter({ fcm })
+  expect(fcm).toHaveBeenCalledTimes(1)
+  expect(await file()).toHaveLength(0)
+})
