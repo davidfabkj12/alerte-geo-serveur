@@ -1,0 +1,135 @@
+const request = require('supertest')
+const app = require('../../src/server')
+const { db } = require('../../src/config/database')
+const { generateToken } = require('../../src/services/authService')
+const photo = require('../../src/services/photoDisparition')
+
+const base = '/api/disparitions'
+const comptes = {}
+let ville, autre
+const fiche = {
+  prenom: 'Test', signalement: 'Veste bleue', dernier_lieu: 'Parc',
+  disparition_at: '2026-01-01T12:00:00Z', telephone_famille: '+243970000030'
+}
+function api(role, action = '', method = 'get') {
+  return request(app)[method](base + action).set('Authorization', 'Bearer ' + generateToken(comptes[role]))
+}
+function declarer(age, extra = {}) {
+  return api('citoyen', '', 'post').send({ ...fiche, ville_id: ville, age, ...extra })
+}
+
+beforeAll(async () => {
+  const villes = await db.many(`INSERT INTO villes (nom, numero_urgence, centre, rayon_metres)
+    SELECT nom, '000', ST_SetSRID(ST_Point(0,0),4326), 100 FROM unnest(ARRAY['Test A','Test B']) nom RETURNING id`)
+  ;[ville, autre] = villes.map(v => v.id)
+  for (const role of ['citoyen', 'organisation', 'admin', 'secouriste']) {
+    comptes[role] = await db.one(`INSERT INTO utilisateurs (nom, prenom, telephone, email, mot_de_passe_hash, role)
+      VALUES ('Test','API',$1,$2,'x',$3) RETURNING id,role`,
+    ['+24397000004' + Object.keys(comptes).length, role + '@api-disparitions.test', role])
+  }
+  await db.none('INSERT INTO citoyens (utilisateur_id,ville_id) VALUES ($1,$2)', [comptes.citoyen.id, ville])
+  await db.none(`INSERT INTO organisations (utilisateur_id,nom,ville_id,statut_verification,valide_disparitions)
+    VALUES ($1,'Test',$2,'verifie',true)`, [comptes.organisation.id, ville])
+})
+beforeEach(() => jest.spyOn(photo, 'fichier').mockReturnValue('test.jpg'))
+afterEach(async () => {
+  jest.restoreAllMocks()
+  await db.none('DELETE FROM disparitions WHERE ville_id IN ($1,$2)', [ville, autre])
+})
+afterAll(async () => {
+  await db.none('DELETE FROM utilisateurs WHERE id IN ($1:csv)', [Object.values(comptes).map(u => u.id)])
+  await db.none('DELETE FROM villes WHERE id IN ($1,$2)', [ville, autre])
+})
+
+test('sans dépôt sécurisé aucun nom de fichier fourni par le client ne suffit', async () => {
+  jest.restoreAllMocks()
+  await declarer(17, { photo_fichier: 'test.jpg' }).expect(503)
+})
+test('18 ans, invisible avant confirmation, validation unique et clôture définitive', async () => {
+  const { body: { data } } = await declarer(18, { mineur: true }).expect(201)
+  expect(data.statut).toBe('en_attente')
+  const path = '/' + data.id
+  await api('citoyen', path).expect(404)
+  await api('citoyen', path + '/valider', 'post').expect(403)
+  await api('organisation', path + '/valider', 'post').send({ telephone_confirme: 'true' }).expect(400)
+  const valider = () => api('organisation', path + '/valider', 'post').send({ telephone_confirme: true })
+  expect((await Promise.all([valider(), valider()])).map(r => r.status).sort()).toEqual([200, 409])
+  expect((await api('citoyen', path).expect(200)).body.data).toMatchObject({
+    telephone_famille: fiche.telephone_famille, telephone_organisation: '+243970000041'
+  })
+  await api('admin', path + '/prolonger', 'post').expect(200)
+  await api('organisation', path + '/cloturer', 'post').expect(200)
+  await api('citoyen', path).expect(404)
+  await valider().expect(409)
+  expect(await db.one('SELECT telephone_famille, photo_fichier FROM disparitions WHERE id=$1', [data.id]))
+    .toEqual({ telephone_famille: null, photo_fichier: null })
+})
+test('17 ans, urgence seule avant validation, retrait motivé', async () => {
+  const { body: { data } } = await declarer(17, { mineur: false }).expect(201)
+  const path = '/' + data.id
+  const liste = await api('citoyen').expect(200)
+  expect(liste.body.data[0]).toMatchObject({ statut: 'non_verifiee', numero_urgence: '000' })
+  expect(liste.text).not.toContain(fiche.telephone_famille)
+  expect(liste.text).not.toContain('test.jpg')
+  await api('admin', path + '/retirer', 'post').send({ motif: ' ' }).expect(400)
+  await api('admin', path + '/retirer', 'post').send({ motif: 'Erreur' }).expect(200)
+  await api('citoyen', path).expect(404)
+})
+test('autre ville, refus réservé à l’admin ou au validateur local', async () => {
+  const { body: { data } } = await declarer(19, { ville_id: autre }).expect(201)
+  const path = '/' + data.id
+  await api('organisation', path).expect(404)
+  await api('organisation', path + '/refuser', 'post').send({ motif: 'Erreur' }).expect(404)
+  await api('admin', path + '/refuser', 'post').send({ motif: 'Erreur' }).expect(200)
+})
+test('authentification, rôle, âge et date', async () => {
+  await request(app).get(base).expect(401)
+  await api('secouriste').expect(403)
+  await declarer(-1).expect(400)
+  await declarer(17.5).expect(400)
+  await declarer(17, { disparition_at: '2099-01-01T00:00:00Z' }).expect(400)
+})
+test('révocation immédiate et expiration sans attendre le nettoyage', async () => {
+  const { body: { data } } = await declarer(10).expect(201)
+  const path = '/' + data.id
+  await db.none('UPDATE organisations SET valide_disparitions=false WHERE utilisateur_id=$1', [comptes.organisation.id])
+  try {
+    await api('organisation', path).expect(403)
+    await api('organisation', path + '/retirer', 'post').send({ motif: 'Erreur' }).expect(403)
+  } finally {
+    await db.none('UPDATE organisations SET valide_disparitions=true WHERE utilisateur_id=$1', [comptes.organisation.id])
+  }
+  await db.none(`UPDATE disparitions SET diffusion_at=NOW()-interval '8 days',
+    expiration_at=NOW()-interval '1 day' WHERE id=$1`, [data.id])
+  await api('citoyen', path).expect(404)
+  await api('admin', path + '/prolonger', 'post').expect(409)
+})
+test('la validation d’un mineur préserve son échéance et le numéro privé de l’admin', async () => {
+  const { body: { data } } = await declarer(0).expect(201)
+  const path = '/' + data.id
+  expect((await api('organisation', path)).body.data.telephone_famille).toBe(fiche.telephone_famille)
+  await api('admin', path + '/valider', 'post').send({ telephone_confirme: true }).expect(200)
+  expect((await api('citoyen', path)).body.data).toMatchObject({
+    expiration_at: data.expiration_at, telephone_organisation: null, telephone_famille: fiche.telephone_famille
+  })
+})
+test('secouriste en service dans le rayon, sans privilèges de validation', async () => {
+  const { body: { data } } = await declarer(12).expect(201)
+  const path = '/' + data.id
+  const sec = comptes.secouriste.id
+  await db.none(`INSERT INTO secouristes (utilisateur_id, organisation_id, statut, position)
+    SELECT $1, id, 'en_service', ST_SetSRID(ST_Point(0,0),4326) FROM organisations
+    WHERE utilisateur_id=$2`, [sec, comptes.organisation.id])
+  try {
+    const lecture = await api('secouriste', path).expect(200)
+    expect(lecture.body.data.telephone_famille).toBeNull()
+    await api('secouriste', path + '/cloturer', 'post').expect(403)
+    await db.none("UPDATE secouristes SET position='SRID=4326;POINT(1 1)' WHERE utilisateur_id=$1", [sec])
+    await api('secouriste', path).expect(403)
+    await db.none(`UPDATE secouristes SET statut='hors_service', position='SRID=4326;POINT(0 0)'
+      WHERE utilisateur_id=$1`, [sec])
+    await api('secouriste', path).expect(403)
+  } finally {
+    await db.none('DELETE FROM secouristes WHERE utilisateur_id=$1', [sec])
+  }
+})

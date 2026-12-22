@@ -1,0 +1,103 @@
+const { db } = require('../config/database')
+const photo = require('./photoDisparition')
+
+function erreur(status, message) {
+  throw Object.assign(new Error(message), { status })
+}
+
+async function declarer(user, donnees) {
+  const { ville_id, prenom, age, signalement, dernier_lieu, disparition_at, telephone_famille } = donnees
+  const mineur = age < 18
+  const fichier = photo.fichier()
+  const fiche = await db.oneOrNone(`
+    INSERT INTO disparitions (declarant_id, ville_id, prenom, age, mineur, signalement,
+      dernier_lieu, disparition_at, telephone_famille, photo_fichier, statut, diffusion_at, expiration_at)
+    SELECT c.id, v.id, $3, $4, $5, $6, $7, $8, $9, $10,
+      CASE WHEN $5 THEN 'non_verifiee' ELSE 'en_attente' END,
+      CASE WHEN $5 THEN NOW() END, CASE WHEN $5 THEN NOW() + interval '168 hours' END
+    FROM citoyens c JOIN villes v ON v.id = $2 WHERE c.utilisateur_id = $1
+    RETURNING id, statut, expiration_at`,
+  [user.id, ville_id, prenom, age, mineur, signalement, dernier_lieu, disparition_at, telephone_famille, fichier])
+  if (!fiche) erreur(400, 'Profil ou ville introuvable')
+  return fiche
+}
+
+// Le verrou partagé maintient l’habilitation et la ville jusqu’à la fin de la décision.
+async function perimetre(t, user) {
+  if (user.role === 'admin') return null
+  if (user.role === 'secouriste') {
+    const villes = await t.any(`SELECT v.id FROM secouristes s
+      JOIN organisations o ON o.id=s.organisation_id
+      JOIN utilisateurs u ON u.id=o.utilisateur_id
+      JOIN villes v ON ST_DWithin(s.position::geography, v.centre::geography, v.rayon_metres)
+      WHERE s.utilisateur_id=$1 AND s.statut='en_service'
+        AND o.statut_verification='verifie' AND u.actif`, [user.id])
+    if (!villes.length) erreur(403, 'Aucune ville accessible en service')
+    return villes.map(v => v.id)
+  }
+  const profil = user.role === 'organisation'
+    ? await t.oneOrNone(`SELECT ville_id FROM organisations WHERE utilisateur_id=$1
+        AND valide_disparitions AND statut_verification='verifie' FOR SHARE`, [user.id])
+    : await t.oneOrNone('SELECT ville_id FROM citoyens WHERE utilisateur_id=$1 FOR SHARE', [user.id])
+  if (!profil?.ville_id) erreur(403, 'Ville ou habilitation manquante')
+  return [profil.ville_id]
+}
+
+function consulter(user, id = null) {
+  return db.tx(async t => {
+    const villes = await perimetre(t, user)
+    const gestion = user.role === 'organisation' || user.role === 'admin'
+    const fiches = await t.any(`
+      SELECT d.id, d.ville_id, d.statut, d.prenom, d.age, d.signalement, d.dernier_lieu,
+             d.disparition_at, d.expiration_at,
+             CASE WHEN d.statut='non_verifiee' THEN v.numero_urgence END AS numero_urgence,
+             CASE WHEN $3 OR (d.statut='validee' AND d.telephone_confirme)
+                  THEN d.telephone_famille END AS telephone_famille,
+             CASE WHEN d.statut='validee' THEN u.telephone END AS telephone_organisation
+      FROM disparitions d JOIN villes v ON v.id=d.ville_id
+      LEFT JOIN utilisateurs u ON u.id=d.validateur_id AND u.role='organisation' AND u.actif
+      WHERE ($1::uuid[] IS NULL OR d.ville_id=ANY($1::uuid[])) AND ($2::uuid IS NULL OR d.id=$2)
+        AND d.cloture_at IS NULL AND (d.expiration_at IS NULL OR d.expiration_at > NOW())
+        AND ($3 OR d.statut IN ('non_verifiee','validee'))
+      ORDER BY d.created_at DESC`, [villes, id, gestion])
+    if (id && !fiches.length) erreur(404, 'Fiche introuvable')
+    return id ? fiches[0] : fiches
+  })
+}
+
+const transitions = {
+  validee: ['en_attente', 'non_verifiee'],
+  refusee: ['en_attente', 'non_verifiee'],
+  retiree: ['non_verifiee', 'validee'],
+  prolongation: ['non_verifiee', 'validee'],
+  cloturee: ['non_verifiee', 'validee']
+}
+
+function decider(user, id, action, motif = null) {
+  return db.tx(async t => {
+    const villes = await perimetre(t, user)
+    const fiche = await t.oneOrNone(`
+      SELECT statut, expiration_at <= clock_timestamp() AS expiree FROM disparitions
+      WHERE id=$1 AND ($2::uuid[] IS NULL OR ville_id=ANY($2::uuid[])) FOR UPDATE`, [id, villes])
+    if (!fiche) erreur(404, 'Fiche introuvable')
+    if (fiche.expiree || !transitions[action].includes(fiche.statut)) {
+      erreur(409, 'Décision incompatible avec le statut actuel')
+    }
+    if (action === 'validee') {
+      // Conserver le début de diffusion d’un mineur.
+      return t.one(`UPDATE disparitions SET statut='validee', validateur_id=$2,
+        telephone_confirme=true, validation_at=NOW(), diffusion_at=COALESCE(diffusion_at,NOW()),
+        expiration_at=COALESCE(expiration_at,NOW()+interval '168 hours')
+        WHERE id=$1 RETURNING id, statut, expiration_at`, [id, user.id])
+    }
+    if (action === 'prolongation') {
+      return t.one(`UPDATE disparitions SET expiration_at=expiration_at+interval '168 hours'
+        WHERE id=$1 RETURNING id, statut, expiration_at`, [id])
+    }
+    return t.one(`UPDATE disparitions SET statut=$2, motif=$3, cloture_at=NOW(),
+      photo_fichier=NULL, telephone_famille=NULL
+      WHERE id=$1 RETURNING id, statut, cloture_at`, [id, action, motif])
+  })
+}
+
+module.exports = { declarer, consulter, decider }
