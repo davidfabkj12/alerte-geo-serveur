@@ -45,4 +45,21 @@ router.put('/habilitations/:id', admin, param('id').isUUID(),
     res.json({ success: true, data })
   })
 
+// Le compte connecté est la seule source de l’identité du profil.
+router.get('/profil/me', authorize('citoyen'), async (req, res) => {
+  const data = await db.oneOrNone('SELECT ville_id FROM citoyens WHERE utilisateur_id=$1', [req.user.id])
+  if (!data) return res.status(404).json({ success: false, message: 'Profil introuvable' })
+  res.set('Cache-Control', 'no-store').json({ success: true, data })
+})
+
+router.put('/profil/me', authorize('citoyen'),
+  body('ville_id').optional({ values: 'null' }).isString().bail().isUUID(),
+  body('ville_id').exists(), validate, async (req, res) => {
+    const data = await db.oneOrNone(`UPDATE citoyens SET ville_id=$1 WHERE utilisateur_id=$2
+      AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM villes WHERE id=$1)) RETURNING ville_id`,
+    [req.body.ville_id, req.user.id])
+    if (!data) return res.status(404).json({ success: false, message: 'Profil ou ville introuvable' })
+    res.set('Cache-Control', 'no-store').json({ success: true, data })
+  })
+
 module.exports = router

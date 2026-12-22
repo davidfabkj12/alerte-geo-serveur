@@ -355,3 +355,25 @@ test('habilitation, changement de ville et révocation modifient immédiatement 
     await db.none("UPDATE organisations SET statut_verification='verifie', ville_id=$2, valide_disparitions=true WHERE id=$1", [id, ville])
   }
 })
+
+test('le citoyen choisit sa ville, seuls ses signalements locaux deviennent visibles', async () => {
+  const profil = (role, method) => request(app)[method]('/api/villes/profil/me')
+    .set('Authorization', 'Bearer ' + generateToken(comptes[role]))
+  const choisir = ville_id => profil('citoyen', 'put').send({ ville_id })
+  const { body: { data } } = await declarer(15).expect(201)
+  await profil('admin', 'put').send({ ville_id: autre }).expect(403)
+  await profil('citoyen', 'put').send({}).expect(400)
+  await choisir('invalide').expect(400)
+  await choisir(require('crypto').randomUUID()).expect(404)
+  expect((await profil('citoyen', 'get').expect(200)).body.data.ville_id).toBe(ville)
+  try {
+    await choisir(autre).expect(200)
+    await api('citoyen', '/' + data.id).expect(404)
+    await api('citoyen', '/' + data.id + '/photo').expect(404)
+    await choisir(null).expect(200)
+    expect((await profil('citoyen', 'get')).body.data.ville_id).toBeNull()
+    await api('citoyen').expect(403)
+  } finally {
+    await choisir(ville).expect(200)
+  }
+})

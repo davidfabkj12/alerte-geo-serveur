@@ -3862,6 +3862,73 @@
           }
         }
       }
+    },
+    "/api/villes/profil/me": {
+      "get": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Lire la ville du profil",
+        "description": "Citoyen connecté uniquement. data.ville_id contient un UUID ou null.",
+        "responses": {
+          "200": {
+            "description": "Ville du profil"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Compte citoyen requis"
+          },
+          "404": {
+            "description": "Ville ou profil introuvable"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Choisir ou retirer sa ville",
+        "description": "Citoyen connecté uniquement. data.ville_id contient un UUID ou null.",
+        "responses": {
+          "200": {
+            "description": "Ville du profil"
+          },
+          "401": {
+            "description": "Authentification requise"
+          },
+          "403": {
+            "description": "Compte citoyen requis"
+          },
+          "404": {
+            "description": "Ville ou profil introuvable"
+          },
+          "400": {
+            "description": "Identifiant invalide ou absent"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ville_id"
+                ],
+                "properties": {
+                  "ville_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
