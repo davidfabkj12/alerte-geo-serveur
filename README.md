@@ -128,6 +128,16 @@ Il faut un nom de domaine qui pointe vers le serveur (`DOMAINE` dans `.env`) et 
 80 et 443 ouverts. La base est sauvegardée chaque jour ; copiez régulièrement ces
 sauvegardes hors du serveur.
 
+Sur une installation neuve, créez ensuite le premier compte administrateur :
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backend \
+  node src/config/creer-admin.js admin@exemple.cd +243970000000
+```
+
+La commande demande le mot de passe deux fois, sans l'afficher (8 caractères au moins). Elle
+refuse de tourner s'il existe déjà un administrateur.
+
 Avant toute mise en service réelle, lisez [l'audit de sécurité](https://github.com/davidfabkj12/alerte-geo-citoyen/blob/master/AUDIT.md)
 et son suivi.
 
