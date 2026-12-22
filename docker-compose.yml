@@ -60,6 +60,7 @@ services:
         condition: service_started
     environment:
       NODE_ENV: "${NODE_ENV:-production}"
+      FCM_MODE: local
       PORT: "3000"
       DB_HOST: postgres
       DB_PORT: "5432"

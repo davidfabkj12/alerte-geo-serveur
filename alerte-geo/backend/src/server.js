@@ -112,6 +112,9 @@ if (process.env.NODE_ENV !== 'test') {
     process.exit(1)
   }
 
+  const fcm = require('./config/firebase').configurer()
+  if (!fcm) console.warn('Firebase désactivé en local, notifications en attente')
+  require('./services/diffusionDisparitions').demarrer(fcm)
   mqttConfig.connect()
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Serveur démarré sur le port ${PORT}`)
