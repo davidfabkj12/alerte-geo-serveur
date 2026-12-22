@@ -49,3 +49,40 @@ chaque clip à la même hauteur avant de concaténer.
 - Vidéo finale copiée sur la machine de projection ET sur une clé USB, testée avant.
 - Deux images de secours sous la main (alerte reçue, carte de chaleur).
 - Narrer en direct, vidéo sans le son.
+
+## Démo verticale grand public
+
+Le montage silencieux dure 40 secondes en 720 × 1280. Il faut Python 3.9 ou plus,
+FFmpeg avec drawtext et libx264, et la police Lato Bold.
+
+Depuis la racine du dépôt, avec deux dossiers de captures locales fictives de
+540 × 1200 pixels et un chemin de sortie libre, lancer
+
+```sh
+python3 demo-video/verticale.py /chemin/sos /chemin/disparitions /tmp/Lushisure.mp4
+```
+
+Le dossier SOS contient c-accueil.png, c-sos.png, s-proposition.png, c-prise.png
+et c-surplace.png. Le second contient c-liste.png et c-detail-validee.png.
+Les recadrages dépendent de la position des éléments à l’écran. Vérifier
+chaque plan avant diffusion, en particulier les coordonnées et les téléphones.
+Garder les captures et le rendu hors du dépôt.
+
+## Démo avec narration française et musique
+
+Cette variante de 50 secondes ajoute deux captures fictives de 1366 × 820
+dans le dossier SOS, org-suivi.png et admin-tableau.png. Le script compose
+un accompagnement instrumental et synchronise chaque phrase avec son plan.
+La voix synthétique française est produite localement avec Piper et le modèle
+fr_FR-siwis-medium. Installer NumPy et rendre disponible la commande piper
+qui accepte les options --length_scale et --sentence_silence. Placer le fichier
+.onnx.json à côté du modèle .onnx.
+
+```sh
+python3 demo-video/sonore.py /chemin/sos /chemin/disparitions \
+  /chemin/fr_FR-siwis-medium.onnx /tmp/Lushisure-demo.mp4
+```
+
+Si une phrase dépasse 4,65 secondes, raccourcir la réplique correspondante
+dans sonore.py. Avant diffusion, écouter la prononciation du nom Lushisure
+et vérifier les recadrages des deux portails.
