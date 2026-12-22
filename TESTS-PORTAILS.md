@@ -22,4 +22,5 @@ Utiliser une base locale de test et des comptes fictifs. Les étapes de démarra
 
 - Tester les largeurs de 320, 390, 768, 1024 et 1366 pixels. Les vues principales doivent rester dans la largeur disponible. Un tableau large peut défiler dans son cadre.
 - Utiliser Tab puis Entrée pour changer de vue. Vérifier l’indicateur de page active et le retour du focus après fermeture des fenêtres.
+- Dans le portail organisation, les domaines (inscription, Mon organisation), le badge de validation et le type d’incident du suivi d’un secouriste s’affichent en libellés (« Médical », « En attente »), jamais en code (« medical », « en_attente »).
 - Sur une alerte de test dont la prise en charge suit la création de 95 minutes, vérifier que la liste et la fiche affichent toutes deux « 1 h 35 min ». Sans prise en charge, la valeur attendue est « N/D ».

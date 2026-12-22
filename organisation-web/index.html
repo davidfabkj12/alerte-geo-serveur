@@ -332,8 +332,11 @@
 const API = location.protocol === 'file:'
   ? `http://localhost:${new URLSearchParams(location.search).get('port') || 3000}/api`
   : '/api';
-const DOMAINES = ['medical','securite','incendie','accident','autre'];
+// Codes de l'API (domaines couverts et types d'incident) → libellés affichés, comme le portail admin.
+const DOMAINES = { medical:'Médical', securite:'Sécurité', incendie:'Incendie', accident:'Accident', autre:'Autre' };
+const libelleDomaine = d => DOMAINES[d] || d;
 const STATUTS = { hors_service: 'Hors service', en_service: 'En service', en_intervention: 'En intervention' };
+const VERIF_LABELS = { en_attente:'En attente', verifie:'Vérifié', rejete:'Rejeté' };
 const DOC_LABELS = { licence:'Licence', agrement:'Agrément', autre:'Autre', piece_identite:'Pièce d\'identité', certificat_secourisme:'Certificat' };
 
 let token = localStorage.getItem('ag_org_token');
@@ -342,8 +345,8 @@ let org   = JSON.parse(localStorage.getItem('ag_org_user') || 'null');
 // ── démarrage ──
 (function init() {
   // cases à cocher domaines (inscription)
-  document.getElementById('r-domaines').innerHTML = DOMAINES.map(d =>
-    `<label class="domaine-chip"><input type="checkbox" value="${d}">${d}</label>`).join('');
+  document.getElementById('r-domaines').innerHTML = Object.entries(DOMAINES).map(([d, libelle]) =>
+    `<label class="domaine-chip"><input type="checkbox" value="${d}">${libelle}</label>`).join('');
   if (token && org) showApp();
 })();
 
@@ -559,8 +562,8 @@ async function loadOrganisation() {
     document.getElementById('org-info').innerHTML = `
       <div class="info-item"><div class="k">Raison sociale</div><div class="v">${esc(o.nom)}</div></div>
       <div class="info-item"><div class="k">Type</div><div class="v">${o.type === 'etatique' ? 'Étatique' : 'Privé'}</div></div>
-      <div class="info-item"><div class="k">Domaines</div><div class="v">${(o.domaines||[]).join(', ') || '-'}</div></div>
-      <div class="info-item"><div class="k">Validation</div><div class="v"><span class="badge ${statutBadge}">${o.statut_verification}</span></div></div>
+      <div class="info-item"><div class="k">Domaines</div><div class="v">${(o.domaines||[]).map(d => esc(libelleDomaine(d))).join(', ') || '-'}</div></div>
+      <div class="info-item"><div class="k">Validation</div><div class="v"><span class="badge ${statutBadge}">${esc(VERIF_LABELS[o.statut_verification] || o.statut_verification)}</span></div></div>
       <div class="info-item"><div class="k">Email</div><div class="v">${esc(o.email)}</div></div>
       <div class="info-item"><div class="k">Téléphone</div><div class="v">${esc(o.telephone||'-')}</div></div>
       <div class="info-item"><div class="k">Adresse</div><div class="v">${esc(o.adresse||'-')}</div></div>`;
@@ -635,7 +638,7 @@ async function loadTentatives() {
     document.getElementById('tentatives-empty').classList.toggle('hidden', list.length > 0);
     tbody.innerHTML = list.map(t => `
       <tr>
-        <td>${esc(t.type_incident)}</td>
+        <td>${esc(libelleDomaine(t.type_incident))}</td>
         <td><span class="badge ${t.statut === 'acceptee' ? 'b-actif' : t.statut === 'declinee' ? 'b-rejete' : 'b-attente'}">${STATUT_TENTATIVE_LABEL[t.statut] || t.statut}</span></td>
         <td>${t.distance_metres != null ? Math.round(t.distance_metres) + ' m' : '-'}</td>
         <td>${new Date(t.created_at).toLocaleString('fr-FR')}</td>
