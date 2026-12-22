@@ -98,7 +98,8 @@
         .nav { padding: 14px 0; flex: 1; }
         .nav-item {
             display: flex; align-items: center; padding: 11px 20px;
-            color: rgba(255,255,255,.55); cursor: pointer; font-size: 14px;
+            width: 100%; background: transparent; border: 0; text-align: left; font-family: inherit;
+            color: #d5dee6; cursor: pointer; font-size: 14px;
             font-weight: 500; transition: all .2s; border-left: 3px solid transparent;
             user-select: none;
         }
@@ -197,7 +198,7 @@
         .btn-filter:hover { background: #922B21; }
 
         /* ── TABLE ─────────────────────────────────────── */
-        .table-card { background: white; border-radius: 12px; border: 1px solid #DDE1E7; overflow: hidden; }
+        .table-card { background: white; border-radius: 12px; border: 1px solid #DDE1E7; overflow-x: auto; }
         .table-info { padding: 10px 18px; font-size: 12px; color: #7F8C8D; border-bottom: 1px solid #F0F3F7; }
         table { width: 100%; border-collapse: collapse; }
         th {
@@ -282,11 +283,13 @@
 
         /* ── MODAL ─────────────────────────────────────── */
         .modal-overlay {
-            display: none; position: fixed; inset: 0; z-index: 9000;
+            position: fixed; inset: 0; margin: 0; border: 0; color: inherit;
+            width: 100%; height: 100%; max-width: none; max-height: none;
             background: rgba(44,62,80,.55); align-items: center; justify-content: center;
             padding: 24px;
         }
-        .modal-overlay.on { display: flex; }
+        .modal-overlay[open] { display: flex; }
+        .modal-overlay::backdrop { background: transparent; }
         .modal {
             background: white; border-radius: 14px; width: 100%; max-width: 560px;
             max-height: 90vh; display: flex; flex-direction: column; overflow: hidden;
@@ -402,6 +405,46 @@
         .empty { text-align: center; padding: 48px 24px; color: #7F8C8D; font-size: 14px; }
         ::-webkit-scrollbar { width: 5px; }
         ::-webkit-scrollbar-thumb { background: #DDE1E7; border-radius: 3px; }
+
+
+        .nav-item:focus-visible, .btn-logout:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+        .sidebar { overflow-y: auto; overflow-wrap: anywhere; }
+        .main { min-width: 0; min-height: 0; }
+        @media (max-width: 860px) {
+            #app { flex-direction: column; height: 100dvh; }
+            .sidebar { display: grid; width: 100%; grid-template-columns: 1fr auto; max-height: 42vh; }
+            .sidebar-logo { padding: 10px 14px; border: 0; }
+            .sidebar-footer { grid-row: 1; grid-column: 2; padding: 10px 14px; border: 0; align-self: center; }
+            .user-chip { display: none; }
+            .btn-logout { padding: 10px 12px; }
+            .nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; overflow-x: auto; padding: 0; }
+            .nav-item { flex: 1 0 auto; width: auto; justify-content: center; padding: 12px; border: 0; border-bottom: 3px solid transparent; }
+            .nav-item.active { border-bottom-color: #ff9186; }
+        }
+
+        .chart-card, .chart-wrap { min-width: 0; }
+        .chart-wrap { overflow: hidden; }
+        button.badge { border: 0; cursor: pointer; font-family: inherit; }
+        @media (max-width: 1080px) {
+            .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .charts-grid { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (max-width: 640px) {
+            .nav-item { flex-basis: 33%; font-size: 13px; padding: 10px 3px; }
+            .nav-icon { display: none; }
+            .nav-count { margin-left: 6px; }
+            .login-form-side, .view.active { padding: 16px; }
+            .login-card { padding: 24px; }
+            .page-header, .modal-footer { flex-wrap: wrap; gap: 10px; }
+            .kpi-grid { gap: 10px; }
+            .kpi-card, .chart-card { padding: 14px; }
+            .kpi-value { font-size: 30px; }
+            .modal-overlay { padding: 10px; }
+            .modal-body { padding: 14px; overflow-wrap: anywhere; }
+            .modal-meta { grid-template-columns: 1fr; }
+            .map-toolbar { max-height: 40%; overflow-y: auto; }
+            #toast { left: 16px; right: 16px; }
+        }
     </style>
 </head>
 <body>
@@ -410,7 +453,7 @@
 <div class="loading-overlay" id="loading"><div class="spinner"></div></div>
 
 <!-- TOAST -->
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 
 <!-- ════════════════════════════════════════════════
      LOGIN
@@ -437,15 +480,15 @@
             <h1>Connexion</h1>
             <p class="subtitle">Accédez au tableau de bord administrateur.</p>
             <div class="form-group">
-                <label>Adresse e-mail</label>
+                <label for="login-email">Adresse e-mail</label>
                 <input type="email" id="login-email" placeholder="admin@alerte.cd" autocomplete="email" />
             </div>
             <div class="form-group">
-                <label>Mot de passe</label>
+                <label for="login-password">Mot de passe</label>
                 <input type="password" id="login-password" placeholder="Votre mot de passe" autocomplete="current-password" />
             </div>
             <button class="btn-primary" id="btn-login">Se connecter</button>
-            <div id="login-error"></div>
+            <div id="login-error" role="alert"></div>
         </div>
     </div>
 </div>
@@ -467,37 +510,37 @@
             </div>
         </div>
         <nav class="nav">
-            <div class="nav-item active" data-view="dashboard">
+            <button type="button" class="nav-item active" aria-current="page" data-view="dashboard">
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>
                 </svg>
-                Dashboard
-            </div>
-            <div class="nav-item" data-view="carte">
+                Tableau de bord
+            </button>
+            <button type="button" class="nav-item" data-view="carte">
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
                 </svg>
                 Carte de chaleur
-            </div>
-            <div class="nav-item" data-view="alertes">
+            </button>
+            <button type="button" class="nav-item" data-view="alertes">
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>
                 </svg>
                 Alertes
-            </div>
-            <div class="nav-item" data-view="organisations">
+            </button>
+            <button type="button" class="nav-item" data-view="organisations">
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/>
                 </svg>
                 Organisations
                 <span class="nav-count" id="nav-sec-count">0</span>
-            </div>
-            <div class="nav-item" data-view="utilisateurs">
+            </button>
+            <button type="button" class="nav-item" data-view="utilisateurs">
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
                 </svg>
                 Utilisateurs
-            </div>
+            </button>
         </nav>
         <div class="sidebar-footer">
             <div class="user-chip">
@@ -597,7 +640,7 @@
                 </button>
             </div>
             <div class="filter-bar">
-                <label>Type :</label>
+                <label for="f-type">Type :</label>
                 <select id="f-type">
                     <option value="">Tous</option>
                     <option value="medical">Médical</option>
@@ -606,7 +649,7 @@
                     <option value="accident">Accident</option>
                     <option value="autre">Autre</option>
                 </select>
-                <label>Statut :</label>
+                <label for="f-statut">Statut :</label>
                 <select id="f-statut">
                     <option value="">Tous</option>
                     <option value="en_attente">En attente</option>
@@ -648,7 +691,7 @@
                 </button>
             </div>
             <div class="filter-bar">
-                <label>Validation :</label>
+                <label for="f-verif">Validation :</label>
                 <select id="f-verif" onchange="loadOrganisations()">
                     <option value="en_attente">En attente</option>
                     <option value="verifie">Validées</option>
@@ -686,7 +729,7 @@
                 </button>
             </div>
             <div class="filter-bar">
-                <label>Rôle :</label>
+                <label for="f-role">Rôle :</label>
                 <select id="f-role" onchange="loadUtilisateurs()">
                     <option value="">Tous</option>
                     <option value="citoyen">Citoyen</option>
@@ -694,13 +737,13 @@
                     <option value="organisation">Organisation</option>
                     <option value="admin">Administrateur</option>
                 </select>
-                <label>Statut :</label>
+                <label for="f-actif">Statut :</label>
                 <select id="f-actif" onchange="loadUtilisateurs()">
                     <option value="">Tous</option>
                     <option value="true">Actifs</option>
                     <option value="false">Suspendus</option>
                 </select>
-                <input type="text" id="f-recherche" placeholder="Rechercher nom, e-mail…" style="padding:7px 10px;border:1.5px solid #DDE1E7;border-radius:7px;font-size:13px;outline:none;min-width:200px" onkeydown="if(event.key==='Enter')loadUtilisateurs()" />
+                <input type="text" id="f-recherche" aria-label="Rechercher un utilisateur" placeholder="Rechercher nom, e-mail…" style="padding:7px 10px;border:1.5px solid #DDE1E7;border-radius:7px;font-size:13px;outline:none;min-width:200px" onkeydown="if(event.key==='Enter')loadUtilisateurs()" />
                 <button class="btn-filter" onclick="loadUtilisateurs()">Rechercher</button>
             </div>
             <div class="table-card">
@@ -726,7 +769,7 @@
 <!-- ════════════════════════════════════════════════
      MODAL · revue d'un secouriste
 ════════════════════════════════════════════════ -->
-<div class="modal-overlay" id="sec-modal">
+<dialog class="modal-overlay" id="sec-modal" aria-labelledby="sec-modal-name">
     <div class="modal">
         <div class="modal-header">
             <div class="avatar-sm" id="sec-modal-avatar">?</div>
@@ -734,7 +777,7 @@
                 <div class="cell-main" id="sec-modal-name">N/D</div>
                 <div class="cell-sub" id="sec-modal-email">N/D</div>
             </div>
-            <button class="modal-close" onclick="closeSecModal()">&times;</button>
+            <button class="modal-close" aria-label="Fermer" onclick="closeSecModal()">&times;</button>
         </div>
         <div class="modal-body">
             <div class="modal-meta">
@@ -751,19 +794,19 @@
         </div>
         <div class="modal-footer" id="sec-modal-footer"></div>
     </div>
-</div>
+</dialog>
 
 <!-- ════════════════════════════════════════════════
      MODAL · détail d'une alerte
 ════════════════════════════════════════════════ -->
-<div class="modal-overlay" id="alerte-modal">
+<dialog class="modal-overlay" id="alerte-modal" aria-labelledby="al-modal-title">
     <div class="modal">
         <div class="modal-header">
             <div>
                 <div class="cell-main" id="al-modal-title">Détail de l'alerte</div>
                 <div class="cell-sub" id="al-modal-sub">N/D</div>
             </div>
-            <button class="modal-close" onclick="closeAlerteModal()">&times;</button>
+            <button class="modal-close" aria-label="Fermer" onclick="closeAlerteModal()">&times;</button>
         </div>
         <div class="modal-body">
             <div class="modal-meta">
@@ -780,20 +823,20 @@
             <div class="detail-desc" id="al-desc">N/D</div>
         </div>
     </div>
-</div>
+</dialog>
 
 <!-- ════════════════════════════════════════════════
      MODAL · confirmation / saisie (remplace prompt/confirm)
 ════════════════════════════════════════════════ -->
-<div class="modal-overlay" id="dialog-modal">
+<dialog class="modal-overlay" id="dialog-modal" aria-labelledby="dialog-title">
     <div class="modal" style="max-width:440px">
         <div class="modal-header">
             <div class="cell-main" id="dialog-title">Confirmation</div>
-            <button class="modal-close" onclick="dialogCancel()">&times;</button>
+            <button class="modal-close" aria-label="Fermer" onclick="dialogCancel()">&times;</button>
         </div>
         <div class="modal-body">
             <p id="dialog-message" style="font-size:14px;color:#2C3E50;line-height:1.55"></p>
-            <textarea id="dialog-input" class="hidden" rows="3"
+            <textarea id="dialog-input" aria-label="Motif" class="hidden" rows="3"
                 style="width:100%;margin-top:14px;padding:11px 13px;border:1.5px solid #DDE1E7;border-radius:10px;font-size:14px;font-family:inherit;color:#2C3E50;outline:none;resize:vertical"></textarea>
         </div>
         <div class="modal-footer">
@@ -801,7 +844,7 @@
             <button class="btn-sm btn-ok" id="dialog-confirm" onclick="dialogConfirm()">Confirmer</button>
         </div>
     </div>
-</div>
+</dialog>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
@@ -850,6 +893,7 @@ async function doLogin() {
     const errEl    = document.getElementById('login-error');
     const btn      = document.getElementById('btn-login');
 
+    if (btn.disabled) return;
     if (!email || !password) { errEl.textContent = 'Remplissez tous les champs.'; return; }
     btn.disabled = true; btn.textContent = 'Connexion…'; errEl.textContent = '';
 
@@ -881,13 +925,15 @@ function logout() {
     token = null; currentUser = null;
     localStorage.removeItem('ag_token'); localStorage.removeItem('ag_user');
     document.getElementById('app').classList.add('hidden');
-    document.getElementById('login-screen').style.display = 'flex';
+    // Vider aussi les fenêtres et les données de la session précédente.
+    location.reload();
 }
 
 // ══════════════════════════════════════════════════════
 // APP INIT
 // ══════════════════════════════════════════════════════
 function showApp() {
+    document.getElementById('login-password').value = '';
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').classList.remove('hidden');
     const initials = ((currentUser?.prenom?.[0] || '') + (currentUser?.nom?.[0] || '')).toUpperCase() || 'A';
@@ -901,9 +947,13 @@ function showApp() {
 // NAVIGATION
 // ══════════════════════════════════════════════════════
 function navigate(view) {
-    document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+    document.querySelectorAll('.nav-item').forEach(item => {
+        const actif = item.dataset.view === view;
+        item.classList.toggle('active', actif);
+        if (actif) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+    });
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    document.querySelector(`[data-view="${view}"]`).classList.add('active');
     document.getElementById(`view-${view}`).classList.add('active');
     if (view === 'carte')   { if (!map) initMap(); else map.invalidateSize(); }
     if (view === 'alertes') loadAlertes();
@@ -1106,6 +1156,13 @@ async function loadAlertes() {
     finally { loading(false); }
 }
 
+function delaiPriseEnCharge(alerte) {
+    if (!alerte.prise_en_charge_at || !alerte.created_at) return 'N/D';
+    const minutes = Math.round((Date.parse(alerte.prise_en_charge_at) - Date.parse(alerte.created_at)) / 60000);
+    if (!Number.isFinite(minutes) || minutes < 0) return 'N/D';
+    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 function renderTable(rows) {
     const tbody = document.getElementById('tbody');
     if (!rows.length) {
@@ -1126,13 +1183,9 @@ function renderTable(rows) {
         const date   = a.created_at
             ? new Date(a.created_at).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' })
             : 'N/D';
-        let delai = 'N/D';
-        if (a.prise_en_charge_at && a.created_at) {
-            const d = Math.round((new Date(a.prise_en_charge_at) - new Date(a.created_at)) / 60000);
-            delai = d < 60 ? `${d} min` : `${Math.round(d/60)}h ${d%60}min`;
-        }
+        const delai = delaiPriseEnCharge(a);
         return `<tr class="clickable" onclick="openAlerteModal('${esc(a.id)}')">
-            <td><span class="badge ${esc(type)}">${esc(TYPE_LABELS[type] || type)}</span></td>
+            <td><button type="button" class="badge ${esc(type)}" aria-label="Détails de l’alerte ${esc(TYPE_LABELS[type] || type)}">${esc(TYPE_LABELS[type] || type)}</button></td>
             <td><span class="chip ${esc(statut)}">${esc(STATUT_LABELS[statut] || statut)}</span>${sansSecouriste}</td>
             <td><div style="font-weight:500">${esc(nom)}</div>${tel}</td>
             <td style="font-size:12px;color:#7F8C8D;font-family:monospace">${lat}, ${lng}</td>
@@ -1254,16 +1307,17 @@ async function decideOrganisation(id, decision) {
         });
         if (motif === null) return; // annulé
     }
-    loading(true);
+    const footer = document.getElementById('sec-modal-footer');
+    footer.inert = true;
     try {
         await apiSend(`/organisations/${id}/verifier`, 'PATCH',
             decision === 'rejete' ? { decision, motif: motif || undefined } : { decision });
+        closeSecModal();
         toast(decision === 'verifie' ? 'Organisation approuvée' : 'Organisation refusée',
               decision === 'verifie' ? 'ok' : 'info');
-        closeSecModal();
         loadOrganisations();
     } catch (e) { toast(e.message, 'err'); }
-    finally { loading(false); }
+    finally { footer.inert = false; }
 }
 
 async function openOrgModal(id) {
@@ -1300,10 +1354,13 @@ async function openOrgModal(id) {
     }
 
     document.getElementById('sec-modal-docs').innerHTML = '<div class="empty">Chargement</div>';
-    document.getElementById('sec-modal').classList.add('on');
+    const dialogue = document.getElementById('sec-modal');
+    dialogue.dataset.organisation = id;
+    dialogue.showModal();
 
     try {
         const docs = await api(`/organisations/${id}/documents`);
+        if (dialogue.dataset.organisation !== id) return;
         const box = document.getElementById('sec-modal-docs');
         if (!docs.length) { box.innerHTML = '<div class="empty">Aucune pièce justificative fournie.</div>'; return; }
         box.innerHTML = docs.map(d => {
@@ -1317,6 +1374,7 @@ async function openOrgModal(id) {
             </div>`;
         }).join('');
     } catch (e) {
+        if (dialogue.dataset.organisation !== id) return;
         document.getElementById('sec-modal-docs').innerHTML =
             `<div class="empty">Impossible de charger les pièces : ${esc(e.message)}</div>`;
     }
@@ -1333,10 +1391,9 @@ async function viewOrgDocument(docId) {
     finally { loading(false); }
 }
 
-// Conservé pour les handlers Échap/clic (la modale secouriste n'est plus utilisée).
 function closeSecModal() {
     const m = document.getElementById('sec-modal');
-    if (m) m.classList.remove('on');
+    if (m) m.close();
 }
 
 // ══════════════════════════════════════════════════════
@@ -1423,12 +1480,16 @@ async function toggleUserStatut(id, actif) {
 // DÉTAIL D'UNE ALERTE
 // ══════════════════════════════════════════════════════
 async function openAlerteModal(id) {
-    document.getElementById('alerte-modal').classList.add('on');
+    const dialogue = document.getElementById('alerte-modal');
+    dialogue.dataset.alerte = id;
+    document.getElementById('al-modal-sub').textContent = '';
+    dialogue.showModal();
     ['al-type','al-statut','al-citoyen','al-tel','al-coords','al-delai','al-created','al-cloture']
         .forEach(i => document.getElementById(i).textContent = '…');
     document.getElementById('al-desc').textContent = '…';
     try {
-        const a      = await api(`/alertes/${id}`);
+        const a = await api(`/alertes/${id}`);
+        if (dialogue.dataset.alerte !== id) return;
         const type   = a.type_incident || 'autre';
         const statut = a.statut || 'en_attente';
         document.getElementById('al-modal-sub').textContent = `Réf. ${String(id).slice(0,8)}`;
@@ -1438,18 +1499,18 @@ async function openAlerteModal(id) {
         document.getElementById('al-tel').textContent     = a.citoyen_telephone || 'N/D';
         document.getElementById('al-coords').textContent  = (a.latitude && a.longitude)
             ? `${(+a.latitude).toFixed(5)}, ${(+a.longitude).toFixed(5)}` : 'N/D';
-        let delai = 'N/D';
-        if (a.prise_en_charge_at && a.created_at) {
-            const d = Math.round((new Date(a.prise_en_charge_at) - new Date(a.created_at)) / 60000);
-            delai = d < 60 ? `${d} min` : `${Math.round(d/60)}h ${d%60}min`;
-        }
+        const delai = delaiPriseEnCharge(a);
         document.getElementById('al-delai').textContent   = delai;
         document.getElementById('al-created').textContent = a.created_at ? new Date(a.created_at).toLocaleString('fr-FR') : 'N/D';
         document.getElementById('al-cloture').textContent = a.cloture_at ? new Date(a.cloture_at).toLocaleString('fr-FR') : 'N/D';
         document.getElementById('al-desc').textContent    = a.description || 'Aucune description fournie.';
-    } catch (e) { toast(e.message, 'err'); closeAlerteModal(); }
+    } catch (e) {
+        if (dialogue.dataset.alerte !== id) return;
+        closeAlerteModal();
+        toast(e.message, 'err');
+    }
 }
-function closeAlerteModal() { document.getElementById('alerte-modal').classList.remove('on'); }
+function closeAlerteModal() { document.getElementById('alerte-modal').close(); }
 
 // ══════════════════════════════════════════════════════
 // DIALOGUE (confirmation / saisie) · remplace prompt/confirm
@@ -1471,17 +1532,17 @@ function uiDialog({ title = 'Confirmation', message = '', withInput = false,
         const btn = document.getElementById('dialog-confirm');
         btn.textContent = confirmLabel;
         btn.className   = 'btn-sm ' + (danger ? 'btn-danger' : 'btn-ok');
-        document.getElementById('dialog-modal').classList.add('on');
+        document.getElementById('dialog-modal').showModal();
         if (withInput) setTimeout(() => input.focus(), 50);
     });
 }
 function dialogConfirm() {
     const val = _dialogWithInput ? document.getElementById('dialog-input').value : true;
-    document.getElementById('dialog-modal').classList.remove('on');
+    document.getElementById('dialog-modal').close();
     if (_dialogResolve) { _dialogResolve(val); _dialogResolve = null; }
 }
 function dialogCancel() {
-    document.getElementById('dialog-modal').classList.remove('on');
+    document.getElementById('dialog-modal').close();
     if (_dialogResolve) { _dialogResolve(null); _dialogResolve = null; }
 }
 
@@ -1491,9 +1552,8 @@ document.addEventListener('click', e => {
     if (e.target.id === 'alerte-modal') closeAlerteModal();
     if (e.target.id === 'dialog-modal') dialogCancel();
 });
-document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeSecModal(); closeAlerteModal(); dialogCancel(); }
-});
+// Échap ferme uniquement le dialogue au premier plan.
+document.getElementById('dialog-modal').addEventListener('cancel', dialogCancel);
 
 // ══════════════════════════════════════════════════════
 // UI HELPERS
@@ -1503,6 +1563,9 @@ function loading(v) { document.getElementById('loading').classList.toggle('on', 
 let _tTimeout;
 function toast(msg, type = 'info') {
     const el = document.getElementById('toast');
+    // Une boîte de dialogue native masque les éléments du document sous-jacent.
+    const parent = document.querySelector('dialog[open]') || document.body;
+    parent.appendChild(el);
     el.textContent = msg; el.className = `show ${type}`;
     clearTimeout(_tTimeout);
     _tTimeout = setTimeout(() => { el.className = ''; }, 3800);
