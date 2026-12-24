@@ -102,7 +102,7 @@ app.use((err, req, res, next) => {
   const status = err.status || err.statusCode || 500
   if (status >= 500) {
     console.error('Erreur interne :', err)
-    return res.status(status).json({ success: false, message: 'Erreur interne du serveur' })
+    return res.status(status).json({ success: false, message: 'Le service est momentanément indisponible. Réessayez dans quelques instants.' })
   }
   res.status(status).json({ success: false, message: err.message })
 })
