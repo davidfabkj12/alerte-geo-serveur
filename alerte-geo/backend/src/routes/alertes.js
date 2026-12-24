@@ -344,7 +344,7 @@ router.get(
       // basename : défense en profondeur, le nom stocké ne peut pas sortir du dossier.
       res.sendFile(path.join(DOC_DIR_RAPPORT, path.basename(ligne.rapport_fichier)), (err) => {
         if (err && !res.headersSent) {
-          res.status(404).json({ success: false, message: 'Fichier indisponible sur le serveur' })
+          res.status(404).json({ success: false, message: 'Ce fichier n\'est plus disponible.' })
         }
       })
     } catch (err) {

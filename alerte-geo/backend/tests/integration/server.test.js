@@ -1,5 +1,6 @@
 const request = require('supertest')
 const app     = require('../../src/server')
+const { db }  = require('../../src/config/database')
 
 describe('Serveur — route de santé', () => {
 
@@ -25,6 +26,28 @@ describe('Serveur — route de santé', () => {
     expect(res.statusCode).toBe(404)
     expect(res.body.success).toBe(false)
     expect(res.body).toHaveProperty('message')
+  })
+
+  test('une panne interne donne un message compréhensible, sans détail technique', async () => {
+    const panne = new Error('relation "utilisateurs" does not exist')
+    const requetes = ['oneOrNone', 'one', 'manyOrNone', 'any', 'none']
+      .map(methode => jest.spyOn(db, methode).mockRejectedValue(panne))
+    const journal = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({ email: 'panne@example.org', password: 'Simulation22!' })
+
+      expect(res.statusCode).toBe(500)
+      expect(res.body).toEqual({
+        success: false,
+        message: 'Le service est momentanément indisponible. Réessayez dans quelques instants.'
+      })
+      // Le détail reste dans les journaux.
+      expect(journal).toHaveBeenCalledWith('Erreur interne :', panne)
+    } finally {
+      for (const espion of [...requetes, journal]) espion.mockRestore()
+    }
   })
 
 })

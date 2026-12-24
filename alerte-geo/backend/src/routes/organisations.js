@@ -358,7 +358,7 @@ router.get(
       res.type(doc.mime_type || 'application/octet-stream')
       res.sendFile(doc.chemin, (err) => {
         if (err && !res.headersSent) {
-          res.status(404).json({ success: false, message: 'Fichier indisponible sur le serveur' })
+          res.status(404).json({ success: false, message: 'Ce fichier n\'est plus disponible.' })
         }
       })
     } catch (err) {
