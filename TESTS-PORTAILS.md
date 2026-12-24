@@ -6,7 +6,7 @@ Utiliser une base locale de test et des comptes fictifs. Les étapes de démarra
 
 1. Dans le portail organisation, ouvrir « Inscrire mon organisation » au clavier. Créer un compte de test avec un domaine couvert. Vérifier que la demande est en attente.
 2. Essayer ce compte dans le portail administrateur. Le tableau de bord doit rester inaccessible.
-3. Se connecter comme administrateur. Ouvrir Organisations, puis Examiner. Choisir Refuser et appuyer sur Échap. Seule la demande de motif se ferme. Approuver ensuite la demande.
+3. Se connecter comme administrateur. Ouvrir Organisations, puis Examiner. Choisir Refuser et appuyer sur Échap. Seule la demande de motif se ferme. Valider ensuite la demande.
 4. Dans le portail organisation, se connecter avec Entrée. Ouvrir Mon organisation et vérifier la validation. Déposer une petite image PNG fictive.
 5. Dans le portail administrateur, filtrer les organisations validées, ouvrir la fiche et visualiser le fichier. Fermer son onglet, puis la fiche.
 6. Se déconnecter. Vérifier que le champ du mot de passe est vide. Après reconnexion, le tableau de bord doit être actif.
@@ -14,16 +14,19 @@ Utiliser une base locale de test et des comptes fictifs. Les étapes de démarra
 ## Gestion des secouristes
 
 1. Créer un secouriste fictif nommé `Aline D'Essai`. Fermer la fenêtre des identifiants sans conserver le mot de passe dans les captures.
-2. Ouvrir Suivi avec Entrée. Vérifier le nom complet. Ajouter un horaire, vérifier le jour et les heures, puis le retirer.
-3. Appuyer sur Échap. Le focus doit revenir à Suivi. Désactiver puis réactiver le compte et vérifier le badge à chaque changement.
-4. Choisir Supprimer, vérifier le nom affiché et annuler. Le suivi doit rester accessible.
+2. Ouvrir Suivi avec Entrée. Le profil s'affiche à côté de la liste (à sa place sur un écran étroit) et son titre reçoit le focus. Vérifier le nom complet. Ajouter deux créneaux, dont un le dimanche : la semaine commence le lundi. Les retirer.
+3. Désactiver puis réactiver le compte et vérifier le badge à chaque changement. Appuyer sur Échap. Le profil se ferme et le focus revient à Suivi.
+4. Rouvrir le profil, choisir Supprimer, vérifier le nom affiché et annuler. Le profil doit rester ouvert.
 
 ## Affichage et alertes
 
+Les styles et les fonctions communs aux deux portails sont dans `portails/lushisure.css` et `portails/commun.js`. Après une modification de ces fichiers, contrôler les deux portails.
+
 - Tester les largeurs de 320, 390, 768, 1024 et 1366 pixels. Les vues principales doivent rester dans la largeur disponible. Un tableau large peut défiler dans son cadre.
 - Utiliser Tab puis Entrée pour changer de vue. Vérifier l’indicateur de page active et le retour du focus après fermeture des fenêtres.
-- Dans le portail organisation, les domaines (inscription, Mon organisation), le badge de validation et le type d’incident du suivi d’un secouriste s’affichent en libellés (« Médical », « En attente »), jamais en code (« medical », « en_attente »).
-- Sur une alerte de test dont la prise en charge suit la création de 95 minutes, vérifier que la liste et la fiche affichent toutes deux « 1 h 35 min ». Sans prise en charge, la valeur attendue est « N/D ».
+- Dans le portail organisation, les domaines (inscription, Mon organisation), le badge de validation et le type d’incident du suivi d’un secouriste s’affichent en libellés (« Médical », « En attente »), jamais en code (« medical », « en_attente »). Même contrôle sur les domaines dans le portail administrateur.
+- Sur une alerte de test dont la prise en charge suit la création de 95 minutes, vérifier que la liste et la fiche affichent toutes deux « 1 h 35 min ». Sans prise en charge, la valeur attendue est « Pas encore » pour une alerte en attente, « Aucune » pour les autres. La liste n'affiche pas de coordonnées : « Voir sur la carte », dans la fiche, situe l'alerte.
+- Sur le tableau de bord, le graphique couvre 30 jours, y compris les jours sans alerte. « En attente » ouvre la liste des alertes filtrée.
 
 ## Disparitions
 

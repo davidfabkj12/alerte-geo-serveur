@@ -3,332 +3,180 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Lushisure · Portail Organisation</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #F8F9FA; color: #2C3E50; }
-  .hidden { display: none !important; }
-
-  /* ── LOGIN ───────────────────────────── */
-  #auth-screen { min-height: 100vh; display: flex; background: #F4F6F9; }
-  .auth-brand {
-    flex: 1; position: relative; overflow: hidden; color: #fff; padding: 56px 52px;
-    background: linear-gradient(150deg, #C0392B 0%, #922B21 52%, #2C3E50 100%);
-    display: flex; flex-direction: column; justify-content: space-between;
-  }
-  .auth-brand::after { content:''; position:absolute; width:440px; height:440px; border-radius:50%; background:rgba(255,255,255,.06); top:-130px; right:-140px; }
-  .brand-top { display:flex; align-items:center; gap:12px; position:relative; z-index:1; }
-  .brand-badge { width:44px; height:44px; border-radius:13px; background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center; font-weight:800; }
-  .brand-name { font-size:17px; font-weight:700; }
-  .brand-hero { position:relative; z-index:1; }
-  .brand-hero h2 { font-size:31px; font-weight:800; line-height:1.2; max-width:430px; }
-  .brand-hero .lead { font-size:15px; color:rgba(255,255,255,.82); margin-top:16px; max-width:390px; line-height:1.6; }
-  .brand-foot { font-size:12px; color:rgba(255,255,255,.55); position:relative; z-index:1; }
-
-  .auth-form-side { flex:1; display:flex; align-items:center; justify-content:center; padding:40px; }
-  .auth-card { background:#fff; border-radius:18px; padding:40px; width:100%; max-width:440px; border:1px solid #EDF1F5; box-shadow:0 10px 40px rgba(44,62,80,.07); }
-  .auth-card h1 { font-size:22px; font-weight:700; color:#1F2D3D; }
-  .auth-card .subtitle { font-size:14px; color:#7F8C8D; margin:6px 0 24px; }
-  .form-group { margin-bottom:16px; }
-  .form-group label, #titre-domaines { display:block; font-size:13px; font-weight:500; margin-bottom:6px; }
-  .form-group input, .form-group select {
-    width:100%; padding:12px 14px; border:1.5px solid #DDE1E7; border-radius:10px; font-size:14px; outline:none; transition:border-color .2s, box-shadow .2s;
-  }
-  .form-group input:focus, .form-group select:focus { border-color:#C0392B; box-shadow:0 0 0 3px rgba(192,57,43,.1); }
-  .domaines { display:flex; flex-wrap:wrap; gap:8px; }
-  .domaine-chip { display:flex; align-items:center; gap:6px; font-size:13px; padding:7px 11px; border:1.5px solid #DDE1E7; border-radius:9px; cursor:pointer; user-select:none; }
-  .domaine-chip input { width:auto; }
-  .btn-primary { width:100%; padding:13px; background:#C0392B; color:#fff; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; margin-top:6px; transition:background .2s; }
-  .btn-primary:hover { background:#922B21; }
-  .btn-primary:disabled { opacity:.6; cursor:default; }
-  .auth-switch { text-align:center; font-size:13px; color:#7F8C8D; margin-top:18px; }
-  .auth-switch button { border:0; background:none; font:inherit; color:#C0392B; font-weight:600; cursor:pointer; }
-  .msg-error { color:#C0392B; font-size:13px; text-align:center; margin-top:12px; min-height:18px; }
-  .msg-ok { color:#27AE60; font-size:13px; text-align:center; margin-top:12px; min-height:18px; }
-  @media (max-width:860px){ .auth-brand{ display:none; } }
-
-  /* ── APP ─────────────────────────────── */
-  #app { display:flex; height:100vh; overflow:hidden; }
-  .sidebar { width:240px; background:#2C3E50; display:flex; flex-direction:column; flex-shrink:0; }
-  .sidebar-logo { padding:22px 20px 18px; border-bottom:1px solid rgba(255,255,255,.1); }
-  .logo-row { display:flex; align-items:center; }
-  .logo-badge { width:36px; height:36px; background:#C0392B; border-radius:8px; display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff; margin-right:10px; }
-  .logo-title { font-size:16px; font-weight:700; color:#fff; }
-  .logo-sub { font-size:11px; color:rgba(255,255,255,.4); margin-top:1px; }
-  .nav { padding:14px 0; flex:1; }
-  .nav-item { width:100%; background:transparent; border:0; text-align:left; font-family:inherit; display:flex; align-items:center; padding:11px 20px; color:#d5dee6; cursor:pointer; font-size:14px; font-weight:500; border-left:3px solid transparent; user-select:none; transition:all .2s; }
-  .nav-item:hover { color:#fff; background:rgba(255,255,255,.06); }
-  .nav-item.active { color:#fff; background:rgba(192,57,43,.25); border-left-color:#C0392B; }
-  .sidebar-footer { padding:16px 20px; border-top:1px solid rgba(255,255,255,.1); }
-  .user-chip { display:flex; align-items:center; margin-bottom:12px; }
-  .user-avatar { width:34px; height:34px; background:#C0392B; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:#fff; margin-right:10px; }
-  .user-name-label { font-size:10px; color:rgba(255,255,255,.4); display:block; }
-  .user-name-value { font-size:13px; color:rgba(255,255,255,.85); font-weight:500; }
-  .btn-logout { width:100%; padding:9px; background:rgba(255,255,255,.08); color:rgba(255,255,255,.8); border:none; border-radius:8px; font-size:13px; cursor:pointer; }
-  .btn-logout:hover { background:rgba(255,255,255,.14); }
-
-  .main { flex:1; overflow-y:auto; padding:32px 36px; }
-  .page-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px; }
-  .page-title { font-size:22px; font-weight:700; color:#1F2D3D; }
-  .page-sub { font-size:13px; color:#7F8C8D; margin-top:3px; }
-  .btn-add { padding:11px 18px; background:#C0392B; color:#fff; border:none; border-radius:9px; font-size:14px; font-weight:600; cursor:pointer; }
-  .btn-add:hover { background:#922B21; }
-
-  .card { background:#fff; border:1px solid #EDF1F5; border-radius:14px; box-shadow:0 4px 16px rgba(44,62,80,.04); }
-  table { width:100%; border-collapse:collapse; }
-  th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:#95A5A6; padding:14px 18px; border-bottom:1px solid #EDF1F5; }
-  td { padding:14px 18px; font-size:14px; border-bottom:1px solid #F4F6F8; vertical-align:middle; }
-  tr:last-child td { border-bottom:none; }
-  .badge { display:inline-block; font-size:11px; font-weight:600; padding:4px 10px; border-radius:20px; }
-  .b-verifie { background:#EAFAF1; color:#27AE60; }
-  .b-attente { background:#FEF9E7; color:#F39C12; }
-  .b-rejete  { background:#FDEDEC; color:#E74C3C; }
-  .b-actif   { background:#EAFAF1; color:#27AE60; }
-  .b-inactif { background:#F2F3F4; color:#7F8C8D; }
-  .act { font-size:12px; font-weight:600; color:#2C3E50; background:#F4F6F8; border:1px solid #E5E9ED; border-radius:7px; padding:6px 10px; cursor:pointer; margin-right:6px; }
-  .act:hover { background:#E9EDF1; }
-  .act.danger { color:#C0392B; }
-  .empty { text-align:center; color:#95A5A6; font-size:14px; padding:40px; }
-
-  /* dashboard org */
-  .info-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:18px; padding:22px; }
-  .info-item .k { font-size:12px; color:#95A5A6; text-transform:uppercase; letter-spacing:.03em; }
-  .info-item .v { font-size:15px; color:#2C3E50; margin-top:4px; font-weight:500; }
-  .banner { padding:14px 18px; border-radius:10px; font-size:14px; margin-bottom:18px; }
-  .banner.warn { background:#FEF9E7; color:#9A7D0A; border:1px solid #F7DC6F; }
-  .banner.err  { background:#FDEDEC; color:#943126; border:1px solid #F5B7B1; }
-  .banner.ok   { background:#EAFAF1; color:#1E8449; border:1px solid #A9DFBF; }
-
-  /* modal */
-  .overlay { position:fixed; inset:0; margin:0; border:0; color:inherit; width:100%; height:100%; max-width:none; max-height:none; background:transparent; align-items:center; justify-content:center; padding:20px; z-index:50; }
-  .overlay[open] { display:flex; }
-  .overlay::backdrop { background:rgba(31,45,61,.45); }
-  .modal { background:#fff; border-radius:16px; width:100%; max-width:460px; padding:28px; }
-  .modal h3 { font-size:18px; font-weight:700; margin-bottom:18px; }
-  .modal .row { display:flex; gap:12px; }
-  .modal .row .form-group { flex:1; }
-  .modal-actions { display:flex; gap:10px; margin-top:8px; }
-  .btn-ghost { flex:1; padding:12px; background:#F4F6F8; color:#2C3E50; border:none; border-radius:10px; font-weight:600; cursor:pointer; }
-  .pwd-box { font-family:monospace; font-size:20px; letter-spacing:.05em; background:#F4F6F8; border:1.5px dashed #C0392B; border-radius:10px; padding:16px; text-align:center; margin:14px 0; user-select:all; }
-
-
-  .nav-item:focus-visible, .btn-logout:focus-visible { outline: 2px solid white; outline-offset: -3px; }
-  .sidebar { overflow-y: auto; overflow-wrap: anywhere; }
-  .main { min-width: 0; min-height: 0; }
-  @media (max-width: 860px) {
-      #app { flex-direction: column; height: 100dvh; }
-      .sidebar { display: grid; width: 100%; grid-template-columns: 1fr auto; max-height: 42vh; }
-      .sidebar-logo { padding: 10px 14px; border: 0; }
-      .sidebar-footer { grid-row: 1; grid-column: 2; padding: 10px 14px; border: 0; align-self: center; }
-      .user-chip { display: none; }
-      .btn-logout { padding: 10px 12px; }
-      .nav { grid-column: 1 / -1; display: flex; overflow-x: auto; padding: 0; }
-      .nav-item { flex: 1 0 auto; width: auto; justify-content: center; padding: 12px; border: 0; border-bottom: 3px solid transparent; }
-      .nav-item.active { border-bottom-color: #ff9186; }
-  }
-
-  .card { overflow-x: auto; }
-  .modal { max-height: 92dvh; overflow-y: auto; overflow-wrap: anywhere; }
-  .form-group, .auth-form-side { min-width: 0; }
-  .info-item { min-width: 0; overflow-wrap: anywhere; }
-  .sec-actions { text-align: right; }
-  .sec-actions .act { margin: 3px 0; min-height: 34px; }
-  @media (max-width: 860px) {
-      .main, .auth-form-side { padding: 16px; }
-      .page-head { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
-      .info-grid { grid-template-columns: 1fr; }
-      .auth-card, .modal { padding: 20px; }
-      .overlay { padding: 10px; }
-      #view-secouristes table, #sec-tbody, #sec-tbody tr, #sec-tbody td { display: block; }
-      #view-secouristes thead { position: absolute; clip-path: inset(100%); }
-      #sec-tbody tr { padding: 14px; border-bottom: 1px solid #dde1e7; }
-      #sec-tbody td { padding: 4px 0; border: 0; overflow-wrap: anywhere; }
-      #sec-tbody .sec-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .sec-actions .act { margin: 0; min-height: 42px; }
-  }
-  @media (max-width: 500px) {
-      .row { flex-direction: column; }
-      .nav-item { padding-inline: 7px; font-size: 13px; }
-  }
-</style>
+<title>Lushisure · Portail organisation</title>
+<link rel="stylesheet" href="../portails/lushisure.css">
 <link rel="stylesheet" href="../portails/disparitions.css">
 </head>
 <body>
 
-<!-- ───────── AUTH ───────── -->
-<div id="auth-screen">
+<!-- ───────── Connexion et inscription ───────── -->
+<div class="auth" id="auth-screen">
   <div class="auth-brand">
-    <div class="brand-top"><div class="brand-badge">LS</div><div class="brand-name">Lushisure</div></div>
-    <div class="brand-hero">
-      <h2>Portail des organisations</h2>
-      <p class="lead">Gérez les secouristes de votre structure (hôpital, caserne…). Le système génère leurs identifiants ; vos agents interviennent dès que votre organisation est validée.</p>
+    <div class="marque"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#9cf1d7"/><path d="M5 18h7l4-10 5 20 4-10h6" fill="none" stroke="#102c3f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>Lushisure</strong><small>Portail organisation</small></div></div>
+    <div>
+      <h2>Vos secouristes, prêts à intervenir</h2>
+      <p>Créez les comptes de votre équipe, voyez qui est en service et suivez les alertes proposées à chacun.</p>
     </div>
-    <div class="brand-foot">Système d'alerte géolocalisée · RD Congo</div>
+    <p>Après l'inscription, un administrateur vérifie votre organisation avant que vos secouristes reçoivent des alertes.</p>
   </div>
   <div class="auth-form-side">
-    <!-- Login -->
     <form class="auth-card" id="login-card" onsubmit="event.preventDefault(); login()">
       <h1>Connexion</h1>
       <p class="subtitle">Accédez à l'espace de votre organisation.</p>
-      <div class="form-group"><label for="login-email">Email</label><input id="login-email" autocomplete="email" type="email" placeholder="hopital@alerte.cd"></div>
-      <div class="form-group"><label for="login-pass">Mot de passe</label><input id="login-pass" autocomplete="current-password" type="password" placeholder="••••••••"></div>
-      <button class="btn-primary" id="btn-login" type="submit">Se connecter</button>
+      <div class="msg-ok" id="register-ok" role="status" style="margin-bottom:16px"></div>
+      <div class="form-group"><label for="login-email">Adresse e-mail</label><input id="login-email" autocomplete="email" type="email" required></div>
+      <div class="form-group"><label for="login-pass">Mot de passe</label><input id="login-pass" autocomplete="current-password" type="password" required></div>
+      <button class="btn principal large" id="btn-login" type="submit">Se connecter</button>
       <div class="msg-error" id="login-error" role="alert"></div>
       <div class="auth-switch">Pas encore de compte ? <button type="button" onclick="showRegister()">Inscrire mon organisation</button></div>
     </form>
-    <!-- Register -->
     <form class="auth-card hidden" id="register-card" onsubmit="event.preventDefault(); register()">
       <h1>Inscrire une organisation</h1>
-      <p class="subtitle">Votre compte sera examiné par un administrateur.</p>
-      <div class="form-group"><label for="r-nom">Raison sociale</label><input id="r-nom" placeholder="Hôpital Général de…"></div>
-      <div class="row" style="display:flex;gap:12px">
-        <div class="form-group" style="flex:1"><label for="r-email">Email</label><input id="r-email" type="email"></div>
-        <div class="form-group" style="flex:1"><label for="r-tel">Téléphone</label><input id="r-tel" placeholder="+243…"></div>
+      <p class="subtitle">Votre demande sera examinée par un administrateur.</p>
+      <div class="form-group"><label for="r-nom">Nom de l'organisation</label><input id="r-nom" autocomplete="organization" required></div>
+      <div class="row">
+        <div class="form-group"><label for="r-email">Adresse e-mail</label><input id="r-email" type="email" autocomplete="email" required></div>
+        <div class="form-group"><label for="r-tel">Téléphone</label><input id="r-tel" type="tel" autocomplete="tel" placeholder="+243…" required></div>
       </div>
-      <div class="row" style="display:flex;gap:12px">
-        <div class="form-group" style="flex:1"><label for="r-pass">Mot de passe</label><input id="r-pass" autocomplete="new-password" type="password"></div>
-        <div class="form-group" style="flex:1"><label for="r-type">Type</label>
-          <select id="r-type"><option value="etatique">Étatique</option><option value="prive">Privé</option></select>
-        </div>
+      <div class="row">
+        <div class="form-group"><label for="r-pass">Mot de passe</label><input id="r-pass" autocomplete="new-password" type="password" minlength="8" aria-describedby="r-pass-aide" required>
+          <div class="aide" id="r-pass-aide">8 caractères au minimum</div></div>
+        <div class="form-group"><label for="r-type">Type</label>
+          <select id="r-type"><option value="etatique">Étatique</option><option value="prive">Privé</option></select></div>
       </div>
       <div class="form-group" role="group" aria-labelledby="titre-domaines"><span id="titre-domaines">Domaines couverts</span>
-        <div class="domaines" id="r-domaines"></div>
-      </div>
-      <div class="form-group"><label for="r-adresse">Adresse (optionnel)</label><input id="r-adresse"></div>
-      <button class="btn-primary" id="btn-register" type="submit">Créer le compte</button>
-      <div class="msg-error" id="register-error"></div>
-      <div class="msg-ok" id="register-ok"></div>
+        <div class="domaines" id="r-domaines"></div></div>
+      <div class="form-group"><label for="r-adresse">Adresse (facultatif)</label><input id="r-adresse" autocomplete="street-address"></div>
+      <button class="btn principal large" id="btn-register" type="submit">Envoyer la demande</button>
+      <div class="msg-error" id="register-error" role="alert"></div>
       <div class="auth-switch">Déjà inscrit ? <button type="button" onclick="showLogin()">Se connecter</button></div>
     </form>
   </div>
 </div>
 
-<!-- ───────── APP ───────── -->
+<!-- ───────── Application ───────── -->
 <div id="app" class="hidden">
-  <div class="sidebar">
-    <div class="sidebar-logo"><div class="logo-row"><div class="logo-badge">LS</div>
-      <div><div class="logo-title">Lushisure</div><div class="logo-sub">Portail Organisation</div></div></div></div>
-    <nav class="nav">
-      <button type="button" class="nav-item active" aria-current="page" data-view="secouristes" onclick="switchView('secouristes')">Mes secouristes</button>
-      <button type="button" class="nav-item" data-view="organisation" onclick="switchView('organisation')">Mon organisation</button>
-    <button type="button" class="nav-item" data-view="disparitions" onclick="switchView('disparitions')">Disparitions <span id="dp-count" aria-live="polite"></span></button>
-        </nav>
+  <aside class="sidebar">
+    <div class="marque"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#9cf1d7"/><path d="M5 18h7l4-10 5 20 4-10h6" fill="none" stroke="#102c3f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>Lushisure</strong><small>Portail organisation</small></div></div>
+    <nav class="nav" aria-label="Navigation principale">
+      <button type="button" class="nav-item active" aria-current="page" data-view="secouristes"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>Mes secouristes</button>
+      <button type="button" class="nav-item" data-view="disparitions"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13.700 14.400l.3.3v.8l5 5 1.500-1.500-5-5zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9z"/></svg>Disparitions <span class="nav-count" id="dp-count" aria-live="polite"></span></button>
+      <button type="button" class="nav-item" data-view="organisation"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10z"/></svg>Mon organisation</button>
+    </nav>
     <div class="sidebar-footer">
-      <div class="user-chip"><div class="user-avatar" id="org-avatar">O</div>
-        <div><span class="user-name-label">Organisation</span><span class="user-name-value" id="org-name">-</span></div></div>
+      <div class="user-chip"><small>Organisation</small><span id="org-name"></span></div>
       <button class="btn-logout" onclick="logout()">Déconnexion</button>
     </div>
-  </div>
+  </aside>
 
-  <div class="main">
-        <section id="view-disparitions" class="dp hidden"></section>
-    <!-- Vue secouristes -->
-    <div id="view-secouristes">
-      <div class="page-head">
-        <div><div class="page-title">Mes secouristes</div><div class="page-sub" id="sec-count">-</div></div>
-        <button class="btn-add" onclick="openAddModal()">+ Ajouter un secouriste</button>
+  <main class="main">
+    <section id="view-disparitions" class="view dp"></section>
+
+    <section id="view-secouristes" class="view active">
+      <div class="page-header">
+        <div><h2>Mes secouristes</h2><div class="sub" id="sec-count">Chargement…</div></div>
+        <button class="btn principal" id="btn-ajouter" onclick="openAddModal()">Ajouter un secouriste</button>
       </div>
-      <div class="card"><table>
-        <thead><tr><th>Nom</th><th>Email</th><th>Téléphone</th><th>État</th><th>Statut op.</th><th style="text-align:right">Actions</th></tr></thead>
-        <tbody id="sec-tbody"></tbody>
-      </table><div class="empty hidden" id="sec-empty">Aucun secouriste. Cliquez sur « Ajouter ».</div></div>
-    </div>
-
-    <!-- Vue organisation -->
-    <div id="view-organisation" class="hidden">
-      <div class="page-head"><div><div class="page-title">Mon organisation</div><div class="page-sub">Profil et statut de validation</div></div></div>
-      <div id="org-banner"></div>
-      <div class="card"><div class="info-grid" id="org-info"></div></div>
-
-      <div class="page-head" style="margin-top:28px">
-        <div><div class="page-title" style="font-size:18px">Pièces justificatives</div>
-        <div class="page-sub">Licence ou agrément, transmis à l'administrateur pour validation</div></div>
-      </div>
-      <div class="card" style="padding:18px">
-        <div id="org-docs"></div>
-        <div style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:14px">
-          <div class="form-group" style="margin:0"><label for="doc-type">Type</label>
-            <select id="doc-type"><option value="licence">Licence</option><option value="agrement">Agrément</option><option value="autre">Autre</option></select>
-          </div>
-          <div class="form-group" style="margin:0; flex:1; min-width:200px"><label for="doc-file">Fichier (PDF, JPEG ou PNG, 5 Mo max)</label>
-            <input id="doc-file" type="file" accept="application/pdf,image/jpeg,image/png"></div>
-          <button class="btn-add" onclick="envoyerDocument()">Déposer</button>
+      <div id="sec-banner"></div>
+      <div class="duo" id="duo">
+        <div class="card table-card">
+          <table class="fiches">
+            <thead><tr><th>Secouriste</th><th>Service</th><th class="facultatif">Téléphone</th><th><span class="sr-only">Action</span></th></tr></thead>
+            <tbody id="sec-tbody"></tbody>
+          </table>
+          <div class="empty hidden" id="sec-empty">Aucun secouriste pour le moment. Ajoutez le premier pour créer son compte.</div>
         </div>
-        <div class="msg-error" id="doc-error" style="text-align:left; margin-top:8px"></div>
+
+        <!-- Profil ouvert à côté de la liste, sans la masquer -->
+        <aside class="card profil hidden" id="profil" aria-labelledby="profil-nom">
+          <div class="page-header" style="margin-bottom:12px">
+            <div><h3 class="bloc-titre" id="profil-nom" tabindex="-1" style="font-size:20px"></h3>
+              <div id="profil-etat"></div></div>
+            <button class="btn" onclick="fermerProfil()">Fermer</button>
+          </div>
+          <div class="cell-sub" id="profil-contact"></div>
+          <section>
+            <h4 class="bloc-titre">Créneaux prévus</h4>
+            <p class="cell-sub">Pour votre organisation interne. Un secouriste reçoit des alertes seulement quand il se met en service dans l'application.</p>
+            <div id="horaires-liste"></div>
+            <form class="creneau-form" onsubmit="event.preventDefault(); ajouterHoraire()">
+              <div class="form-group"><label for="h-jour">Jour</label><select id="h-jour"></select></div>
+              <div class="form-group"><label for="h-debut">Début</label><input id="h-debut" type="time" value="08:00" required></div>
+              <div class="form-group"><label for="h-fin">Fin</label><input id="h-fin" type="time" value="18:00" required></div>
+              <button class="btn" id="btn-creneau">Ajouter le créneau</button>
+            </form>
+            <div class="msg-error" id="horaires-error" role="alert"></div>
+          </section>
+          <section>
+            <h4 class="bloc-titre">Alertes proposées</h4>
+            <p class="cell-sub" id="tentatives-resume"></p>
+            <div class="historique" id="tentatives-liste" tabindex="0" role="group" aria-label="Alertes proposées"></div>
+          </section>
+          <section>
+            <h4 class="bloc-titre">Compte</h4>
+            <div class="actions">
+              <button class="btn" id="p-mdp">Réinitialiser le mot de passe</button>
+              <button class="btn" id="p-actif"></button>
+              <button class="btn danger" id="p-supprimer">Supprimer</button>
+            </div>
+          </section>
+        </aside>
       </div>
-    </div>
-  </div>
+    </section>
+
+    <section id="view-organisation" class="view">
+      <div class="page-header"><div><h2>Mon organisation</h2><div class="sub">Profil, validation et pièces justificatives</div></div></div>
+      <div id="org-banner"></div>
+      <div class="card" style="margin-bottom:16px"><dl class="infos" id="org-info"></dl></div>
+      <div class="card">
+        <h3 class="bloc-titre">Pièces justificatives</h3>
+        <p class="cell-sub">Licence ou agrément, consultés par l'administrateur pour valider votre organisation.</p>
+        <div id="org-docs"></div>
+        <form class="creneau-form" onsubmit="event.preventDefault(); envoyerDocument()">
+          <div class="form-group"><label for="doc-type">Type</label>
+            <select id="doc-type"><option value="licence">Licence</option><option value="agrement">Agrément</option><option value="autre">Autre document</option></select></div>
+          <div class="form-group" style="flex:1 1 260px"><label for="doc-file">Fichier PDF, JPEG ou PNG, 5 Mo au maximum</label>
+            <input id="doc-file" type="file" accept="application/pdf,image/jpeg,image/png"></div>
+          <button class="btn principal" id="btn-doc">Déposer</button>
+        </form>
+        <div class="msg-error" id="doc-error" role="alert"></div>
+      </div>
+    </section>
+  </main>
 </div>
 
-<!-- Modal d'ajout -->
-<dialog class="overlay" id="add-overlay" aria-labelledby="add-title">
-  <div class="modal">
-    <h3 id="add-title">Ajouter un secouriste</h3>
-    <div class="row">
-      <div class="form-group"><label for="a-nom">Nom</label><input id="a-nom"></div>
-      <div class="form-group"><label for="a-prenom">Prénom</label><input id="a-prenom"></div>
-    </div>
-    <div class="form-group"><label for="a-tel">Téléphone</label><input id="a-tel" placeholder="+243…"></div>
-    <div class="form-group"><label for="a-email">Email</label><input id="a-email" type="email"></div>
-    <div class="msg-error" id="add-error"></div>
-    <div class="modal-actions">
-      <button class="btn-ghost" onclick="closeModal('add-overlay')">Annuler</button>
-      <button class="btn-primary" style="margin-top:0" id="btn-add-sec" onclick="createSecouriste()">Créer</button>
-    </div>
-  </div>
-</dialog>
-
-<!-- Modal mot de passe -->
-<dialog class="overlay" id="pwd-overlay" aria-labelledby="pwd-title">
-  <div class="modal">
-    <h3 id="pwd-title">Identifiants du secouriste</h3>
-    <p style="font-size:14px;color:#7F8C8D">Communiquez ce mot de passe au secouriste. Il ne sera plus affiché.</p>
-    <div class="pwd-box" id="pwd-value">-</div>
-    <div class="modal-actions">
-      <button class="btn-primary" style="margin-top:0" onclick="closeModal('pwd-overlay')">J'ai noté</button>
-    </div>
-  </div>
-</dialog>
-
-<!-- Modal suivi : heures de service + audit d'attribution -->
-<dialog class="overlay" id="suivi-overlay" aria-labelledby="suivi-title">
-  <div class="modal" style="max-width:620px">
-    <h3 id="suivi-title">Suivi du secouriste</h3>
-
-    <div class="page-head" style="margin:0 0 10px"><div class="page-title" style="font-size:15px">Heures de service</div></div>
-    <div class="card" style="margin-bottom:8px"><table>
-      <thead><tr><th>Jour</th><th>Début</th><th>Fin</th><th style="text-align:right">Actions</th></tr></thead>
-      <tbody id="horaires-tbody"></tbody>
-    </table><div class="empty hidden" id="horaires-empty">Aucun créneau déclaré.</div></div>
-    <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:18px">
-      <div class="form-group" style="margin:0"><label for="h-jour">Jour</label>
-        <select id="h-jour">
-          <option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option>
-          <option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option>
-          <option value="0">Dimanche</option>
-        </select>
+<!-- Ajout d'un secouriste -->
+<dialog class="modal-overlay" id="add-overlay" aria-labelledby="add-title">
+  <form class="modal etroit" onsubmit="event.preventDefault(); createSecouriste()">
+    <div class="modal-header"><h3 id="add-title">Ajouter un secouriste</h3></div>
+    <div class="modal-body">
+      <div class="row">
+        <div class="form-group"><label for="a-prenom">Prénom</label><input id="a-prenom" required></div>
+        <div class="form-group"><label for="a-nom">Nom</label><input id="a-nom" required></div>
       </div>
-      <div class="form-group" style="margin:0"><label for="h-debut">Début</label><input id="h-debut" type="time" value="08:00"></div>
-      <div class="form-group" style="margin:0"><label for="h-fin">Fin</label><input id="h-fin" type="time" value="18:00"></div>
-      <button class="act" onclick="ajouterHoraire()">+ Ajouter</button>
+      <div class="form-group"><label for="a-tel">Téléphone</label><input id="a-tel" type="tel" placeholder="+243…" required></div>
+      <div class="form-group" style="margin-bottom:0"><label for="a-email">Adresse e-mail</label><input id="a-email" type="email" required>
+        <div class="aide">Elle servira d'identifiant dans l'application.</div></div>
+      <div class="msg-error" id="add-error" role="alert"></div>
     </div>
-    <div class="msg-error" id="horaires-error"></div>
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="closeModal('add-overlay')">Annuler</button>
+      <button class="btn principal" id="btn-add-sec">Créer le compte</button>
+    </div>
+  </form>
+</dialog>
 
-    <div class="page-head" style="margin:8px 0 10px"><div class="page-title" style="font-size:15px">Historique d'attribution</div></div>
-    <div class="card" style="max-height:240px; overflow-y:auto">
-      <table>
-        <thead><tr><th>Alerte</th><th>Statut</th><th>Distance</th><th>Proposée le</th></tr></thead>
-        <tbody id="tentatives-tbody"></tbody>
-      </table>
-      <div class="empty hidden" id="tentatives-empty">Aucune proposition reçue pour le moment.</div>
-    </div>
-
-    <div class="modal-actions" style="margin-top:18px">
-      <button class="btn-ghost" onclick="closeModal('suivi-overlay')">Fermer</button>
-    </div>
+<!-- Mot de passe généré, affiché une seule fois -->
+<dialog class="modal-overlay" id="pwd-overlay" aria-labelledby="pwd-title">
+  <div class="modal etroit">
+    <div class="modal-header"><h3 id="pwd-title"></h3></div>
+    <div class="modal-body"><p>Notez ce mot de passe et transmettez-le au secouriste. Il ne sera plus affiché.</p>
+      <div class="pwd-box" id="pwd-value"></div></div>
+    <div class="modal-footer"><button class="btn principal" onclick="closeModal('pwd-overlay')">J'ai noté le mot de passe</button></div>
   </div>
 </dialog>
 
+<script src="../portails/commun.js"></script>
 <script src="../portails/disparitions.js"></script>
 <script>
 // Servie par Caddy (production) : même origine que l'API, donc chemin relatif.
@@ -336,90 +184,90 @@
 const API = location.protocol === 'file:'
   ? `http://localhost:${new URLSearchParams(location.search).get('port') || 3000}/api`
   : '/api';
-// Codes de l'API (domaines couverts et types d'incident) → libellés affichés, comme le portail admin.
-const DOMAINES = { medical:'Médical', securite:'Sécurité', incendie:'Incendie', accident:'Accident', autre:'Autre' };
-const libelleDomaine = d => DOMAINES[d] || d;
-const STATUTS = { hors_service: 'Hors service', en_service: 'En service', en_intervention: 'En intervention' };
-const VERIF_LABELS = { en_attente:'En attente', verifie:'Vérifié', rejete:'Rejeté' };
-const DOC_LABELS = { licence:'Licence', agrement:'Agrément', autre:'Autre', piece_identite:'Pièce d\'identité', certificat_secourisme:'Certificat' };
+const $id = id => document.getElementById(id);
+const JOURS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
+const TENTATIVE_LABELS = { proposee:'En attente', acceptee:'Acceptée', declinee:'Déclinée', expiree:'Sans réponse' };
+const CLASSE_TENTATIVE = { proposee:'en_attente', acceptee:'acceptee' };
 
 let token = localStorage.getItem('ag_org_token');
 let org   = JSON.parse(localStorage.getItem('ag_org_user') || 'null');
 
 // ── démarrage ──
-(function init() {
-  // cases à cocher domaines (inscription)
-  document.getElementById('r-domaines').innerHTML = Object.entries(DOMAINES).map(([d, libelle]) =>
-    `<label class="domaine-chip"><input type="checkbox" value="${d}">${libelle}</label>`).join('');
-  if (token && org) showApp();
-})();
+$id('r-domaines').innerHTML = Object.entries(TYPE_LABELS).map(([d, libelle]) =>
+  `<label class="domaine-chip"><input type="checkbox" value="${d}">${libelle}</label>`).join('');
+$id('h-jour').innerHTML = [1,2,3,4,5,6,0].map(j => `<option value="${j}">${JOURS[j]}</option>`).join('');
+document.querySelectorAll('.nav-item').forEach(el => { el.onclick = () => switchView(el.dataset.view); });
+if (token && org) showApp();
 
-// ── auth ──
-function showRegister(){ document.getElementById('login-card').classList.add('hidden'); document.getElementById('register-card').classList.remove('hidden'); }
-function showLogin(){ document.getElementById('register-card').classList.add('hidden'); document.getElementById('login-card').classList.remove('hidden'); }
+// ── connexion ──
+function showRegister() { $id('register-ok').textContent = ''; $id('login-card').classList.add('hidden'); $id('register-card').classList.remove('hidden'); $id('r-nom').focus(); }
+function showLogin() { $id('register-card').classList.add('hidden'); $id('login-card').classList.remove('hidden'); $id('login-email').focus(); }
+
+const messageErreur = (json, defaut) => json.errors?.[0]?.message || json.message || defaut;
 
 async function login() {
-  const email = document.getElementById('login-email').value.trim();
-  const password = document.getElementById('login-pass').value;
-  const err = document.getElementById('login-error'); err.textContent = '';
-  const btn = document.getElementById('btn-login'); btn.disabled = true;
+  const email = $id('login-email').value.trim();
+  const password = $id('login-pass').value;
+  const err = $id('login-error'); err.textContent = '';
+  const btn = $id('btn-login'); btn.disabled = true;
   try {
-    const res = await fetch(`${API}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password}) });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.message || 'Connexion échouée');
-    if (json.data.user.role !== 'organisation') throw new Error('Ce compte n\'est pas une organisation.');
+    const res = await joindre(`${API}/auth/login`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password}) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(messageErreur(json, 'Connexion refusée. Réessayez.'));
+    if (json.data.user.role !== 'organisation') throw new Error('Ce compte n\'est pas celui d\'une organisation.');
     token = json.data.token; org = json.data.user;
     localStorage.setItem('ag_org_token', token);
     localStorage.setItem('ag_org_user', JSON.stringify(org));
-    document.getElementById('login-pass').value = '';
+    $id('login-pass').value = '';
     showApp();
   } catch (e) { err.textContent = e.message; }
   finally { btn.disabled = false; }
 }
 
 async function register() {
-  const err = document.getElementById('register-error'); const ok = document.getElementById('register-ok');
-  err.textContent = ''; ok.textContent = '';
+  const err = $id('register-error'); err.textContent = '';
   const domaines = [...document.querySelectorAll('#r-domaines input:checked')].map(c => c.value);
+  if (!domaines.length) { err.textContent = 'Sélectionnez au moins un domaine.'; return; }
+  const email = $id('r-email').value.trim();
   const body = {
-    nom: document.getElementById('r-nom').value.trim(),
-    email: document.getElementById('r-email').value.trim(),
-    telephone: document.getElementById('r-tel').value.trim(),
-    password: document.getElementById('r-pass').value,
-    type: document.getElementById('r-type').value,
-    domaines,
-    adresse: document.getElementById('r-adresse').value.trim() || undefined
+    nom: $id('r-nom').value.trim(), email, telephone: $id('r-tel').value.trim(),
+    password: $id('r-pass').value, type: $id('r-type').value, domaines,
+    adresse: $id('r-adresse').value.trim() || undefined
   };
-  if (domaines.length === 0) { err.textContent = 'Sélectionnez au moins un domaine.'; return; }
-  const btn = document.getElementById('btn-register'); btn.disabled = true;
+  const btn = $id('btn-register'); btn.disabled = true;
   try {
-    const res = await fetch(`${API}/organisations/register`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
-    const json = await res.json();
-    if (!res.ok) throw new Error((json.errors && json.errors[0] && json.errors[0].message) || json.message || 'Échec');
-    document.getElementById('r-pass').value = '';
-    ok.textContent = 'Compte créé - en attente de validation par un administrateur.';
-    setTimeout(showLogin, 2200);
+    const res = await joindre(`${API}/organisations/register`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(messageErreur(json, 'Inscription impossible. Réessayez.'));
+    $id('register-card').reset();
+    showLogin();
+    $id('login-email').value = email;
+    $id('login-pass').focus();
+    $id('register-ok').textContent = 'Demande envoyée. Vous pouvez vous connecter pour déposer vos pièces justificatives en attendant la validation.';
   } catch (e) { err.textContent = e.message; }
   finally { btn.disabled = false; }
 }
 
-function logout() { token=null; org=null; localStorage.removeItem('ag_org_token'); localStorage.removeItem('ag_org_user'); location.reload(); }
+// Recharger vide aussi les fenêtres et les données de la session.
+function logout() { token = null; org = null; localStorage.removeItem('ag_org_token'); localStorage.removeItem('ag_org_user'); location.reload(); }
 
 function showApp() {
   disparitions.demarrer();
-  document.getElementById('auth-screen').classList.add('hidden');
-  document.getElementById('app').classList.remove('hidden');
-  document.getElementById('org-name').textContent = org.nom || org.email;
-  document.getElementById('org-avatar').textContent = (org.nom || 'O').charAt(0).toUpperCase();
+  $id('auth-screen').classList.add('hidden');
+  $id('app').classList.remove('hidden');
+  $id('org-name').textContent = org.nom || org.email || '';
   loadSecouristes();
+  // Tant que l'organisation n'est pas validée, le dire dès l'accueil.
+  api('/organisations/moi').then(o => {
+    $id('sec-banner').innerHTML = o.statut_verification === 'verifie' ? '' : banniere(o);
+  }).catch(() => { /* la vue Mon organisation affiche l'erreur */ });
 }
 
-// ── fetch helpers ──
-async function api(path, opts={}) {
-  const res = await fetch(`${API}${path}`, { ...opts, headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json', ...(opts.headers||{}) } });
-  const json = await res.json().catch(()=>({}));
-  if (res.status === 401) { logout(); throw new Error('Session expirée'); }
-  if (!res.ok) throw new Error((json.errors && json.errors[0] && json.errors[0].message) || json.message || 'Erreur');
+async function api(path, opts = {}) {
+  const res = await joindre(`${API}${path}`, { ...opts, headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' } });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 401) { logout(); throw new Error('Session expirée. Reconnectez-vous.'); }
+  if (!res.ok) throw new Error(messageErreur(json, 'Opération impossible. Réessayez.'));
   return json.data;
 }
 
@@ -431,234 +279,277 @@ function switchView(v) {
     if (actif) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   });
-  document.getElementById('view-secouristes').classList.toggle('hidden', v !== 'secouristes');
-  document.getElementById('view-organisation').classList.toggle('hidden', v !== 'organisation');
-  document.getElementById('view-disparitions').classList.toggle('hidden', v !== 'disparitions');
+  document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   disparitions.ouvrir(v);
   if (v === 'secouristes') loadSecouristes();
   if (v === 'organisation') loadOrganisation();
 }
 
 // ── secouristes ──
+let secouristes = [];
+let profilId = null;
+
+const badgeService = s => s.actif
+  ? `<span class="badge ${esc(s.statut)}">${esc(SERVICE_LABELS[s.statut] || s.statut)}</span>`
+  : '<span class="badge suspendu">Compte désactivé</span>';
+const nomComplet = s => `${s.prenom} ${s.nom}`;
+
 async function loadSecouristes() {
   try {
-    const list = await api('/organisations/mes-secouristes');
-    const tbody = document.getElementById('sec-tbody');
-    document.getElementById('sec-count').textContent = `${list.length} secouriste${list.length > 1 ? 's' : ''}`;
-    document.getElementById('sec-empty').classList.toggle('hidden', list.length > 0);
-    tbody.innerHTML = list.map(s => `
-      <tr>
-        <td><strong>${esc(s.prenom)} ${esc(s.nom)}</strong></td>
-        <td>${esc(s.email)}</td>
-        <td>${esc(s.telephone||'-')}</td>
-        <td><span class="badge ${s.actif?'b-actif':'b-inactif'}">${s.actif?'Actif':'Désactivé'}</span></td>
-        <td>${esc(STATUTS[s.statut] || s.statut)}</td>
-        <td class="sec-actions">
-          <button class="act" data-action="suivi">Suivi</button>
-          <button class="act" data-action="actif">${s.actif?'Désactiver':'Activer'}</button>
-          <button class="act" data-action="mdp">Réinitialiser le mot de passe</button>
-          <button class="act danger" data-action="supprimer">Supprimer</button>
-        </td>
-      </tr>`).join('');
-    // Les noms restent des données, même s’ils contiennent des apostrophes.
-    list.forEach((sec, index) => {
-      const nom = `${sec.prenom} ${sec.nom}`;
-      const actions = tbody.rows[index].querySelector('.sec-actions');
-      actions.querySelector('[data-action="suivi"]').onclick = () => openSuiviModal(sec.id, nom);
-      actions.querySelector('[data-action="actif"]').onclick = () => toggleActif(sec.id, !sec.actif);
-      actions.querySelector('[data-action="mdp"]').onclick = () => resetMdp(sec.id);
-      actions.querySelector('[data-action="supprimer"]').onclick = () => removeSecouriste(sec.id, nom);
-    });
-  } catch (e) { alert(e.message); }
+    secouristes = await api('/organisations/mes-secouristes');
+    afficherSecouristes();
+  } catch (e) {
+    if (!secouristes.length) $id('sec-count').textContent = 'Liste indisponible';
+    toast(e.message, 'err');
+  }
+}
+
+function afficherSecouristes() {
+  const actifs = statut => secouristes.filter(s => s.actif && s.statut === statut).length;
+  const n = secouristes.length;
+  $id('sec-count').textContent = !n ? 'Aucun compte' :
+    `${n} secouriste${n > 1 ? 's' : ''} · ${actifs('en_service')} en service · ${actifs('en_intervention')} en intervention`;
+  $id('sec-empty').classList.toggle('hidden', n > 0);
+  const tbody = $id('sec-tbody');
+  tbody.innerHTML = secouristes.map(s => `
+    <tr class="clickable ${s.id === profilId ? 'choisi' : ''}">
+      <td><div class="cell-main">${esc(nomComplet(s))}</div><div class="cell-sub">${esc(s.email)}</div></td>
+      <td>${badgeService(s)}</td>
+      <td class="facultatif">${esc(s.telephone || '')}</td>
+      <td class="droite"><button class="btn" data-action="suivi" aria-label="Suivi de ${esc(nomComplet(s))}" aria-expanded="${s.id === profilId}" aria-controls="profil">Suivi</button></td>
+    </tr>`).join('');
+  // Les noms restent des données, même s'ils contiennent des apostrophes.
+  secouristes.forEach((s, i) => { tbody.rows[i].onclick = () => ouvrirProfil(s.id); });
+  if (profilId) {
+    if (secouristes.some(s => s.id === profilId)) afficherProfil();
+    else fermerProfil();
+  }
+}
+
+// ── profil d'un secouriste ──
+function ouvrirProfil(id) {
+  profilId = id;
+  // Ne pas montrer les données de la personne consultée précédemment.
+  $id('horaires-error').textContent = '';
+  $id('horaires-liste').innerHTML = $id('tentatives-liste').innerHTML = '<p class="cell-sub">Chargement…</p>';
+  $id('tentatives-resume').textContent = '';
+  $id('duo').classList.add('ouvert');
+  $id('profil').classList.remove('hidden');
+  afficherSecouristes();
+  $id('profil-nom').focus();
+  loadHoraires();
+  loadTentatives();
+}
+
+function fermerProfil() {
+  const index = secouristes.findIndex(s => s.id === profilId);
+  profilId = null;
+  $id('duo').classList.remove('ouvert');
+  $id('profil').classList.add('hidden');
+  afficherSecouristes();
+  ($id('sec-tbody').rows[index]?.querySelector('button') || $id('btn-ajouter')).focus();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && profilId && !document.querySelector('dialog[open]') &&
+      $id('view-secouristes').classList.contains('active')) fermerProfil();
+});
+
+function afficherProfil() {
+  const s = secouristes.find(x => x.id === profilId);
+  $id('profil-nom').textContent = nomComplet(s);
+  $id('profil-etat').innerHTML = badgeService(s);
+  $id('profil-contact').textContent = [s.telephone, s.email].filter(Boolean).join(' · ');
+  $id('p-actif').textContent = s.actif ? 'Désactiver le compte' : 'Réactiver le compte';
+  $id('p-actif').onclick = () => toggleActif(s);
+  $id('p-mdp').onclick = () => resetMdp(s);
+  $id('p-supprimer').onclick = () => removeSecouriste(s);
 }
 
 function openAddModal() {
-  ['a-nom','a-prenom','a-tel','a-email'].forEach(id => document.getElementById(id).value='');
-  document.getElementById('add-error').textContent='';
-  document.getElementById('add-overlay').showModal();
+  $id('add-overlay').querySelector('form').reset();
+  $id('add-error').textContent = '';
+  $id('add-overlay').showModal();
 }
-function closeModal(id){ document.getElementById(id).close(); }
+function closeModal(id) { $id(id).close(); }
 
 async function createSecouriste() {
-  const err = document.getElementById('add-error'); err.textContent='';
+  const err = $id('add-error'); err.textContent = '';
   const body = {
-    nom: document.getElementById('a-nom').value.trim(),
-    prenom: document.getElementById('a-prenom').value.trim(),
-    telephone: document.getElementById('a-tel').value.trim(),
-    email: document.getElementById('a-email').value.trim()
+    nom: $id('a-nom').value.trim(), prenom: $id('a-prenom').value.trim(),
+    telephone: $id('a-tel').value.trim(), email: $id('a-email').value.trim()
   };
-  const btn = document.getElementById('btn-add-sec'); btn.disabled = true;
+  const btn = $id('btn-add-sec'); btn.disabled = true;
   try {
     const data = await api('/organisations/secouristes', { method:'POST', body:JSON.stringify(body) });
     closeModal('add-overlay');
-    showPassword('Secouriste créé', data.motDePasse);
+    showPassword(`Compte de ${nomComplet(body)} créé`, data.motDePasse);
     loadSecouristes();
   } catch (e) { err.textContent = e.message; }
   finally { btn.disabled = false; }
 }
 
-async function toggleActif(id, actif) {
-  try { await api(`/organisations/secouristes/${id}`, { method:'PATCH', body:JSON.stringify({ actif }) }); loadSecouristes(); }
-  catch (e) { alert(e.message); }
+async function toggleActif(s) {
+  if (s.actif && !await uiDialog({
+    title: `Désactiver le compte de ${nomComplet(s)}`,
+    message: 'Cette personne ne pourra plus se connecter ni recevoir d\'alertes. Vous pourrez réactiver son compte.',
+    confirmLabel: 'Désactiver', danger: true
+  })) return;
+  try {
+    await api(`/organisations/secouristes/${s.id}`, { method:'PATCH', body:JSON.stringify({ actif: !s.actif }) });
+    toast(s.actif ? 'Compte désactivé' : 'Compte réactivé', 'ok');
+    loadSecouristes();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
-async function resetMdp(id) {
-  if (!confirm('Réinitialiser le mot de passe de ce secouriste ?')) return;
-  try { const data = await api(`/organisations/secouristes/${id}/reset-mdp`, { method:'POST' }); showPassword('Nouveau mot de passe', data.motDePasse); }
-  catch (e) { alert(e.message); }
+async function resetMdp(s) {
+  if (!await uiDialog({
+    title: 'Réinitialiser le mot de passe',
+    message: `L'ancien mot de passe de ${nomComplet(s)} ne fonctionnera plus.`,
+    confirmLabel: 'Réinitialiser'
+  })) return;
+  try {
+    const data = await api(`/organisations/secouristes/${s.id}/reset-mdp`, { method:'POST' });
+    showPassword(`Nouveau mot de passe de ${nomComplet(s)}`, data.motDePasse);
+  } catch (e) { toast(e.message, 'err'); }
 }
 
-async function removeSecouriste(id, nom) {
-  if (!confirm(`Supprimer ${nom} ? Cette action est définitive.`)) return;
-  try { await api(`/organisations/secouristes/${id}`, { method:'DELETE' }); loadSecouristes(); }
-  catch (e) { alert(e.message); }
+async function removeSecouriste(s) {
+  if (!await uiDialog({
+    title: `Supprimer ${nomComplet(s)}`, message: 'Le compte sera supprimé définitivement.',
+    confirmLabel: 'Supprimer', danger: true
+  })) return;
+  try {
+    await api(`/organisations/secouristes/${s.id}`, { method:'DELETE' });
+    toast('Compte supprimé', 'ok');
+    loadSecouristes();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
-document.getElementById('pwd-overlay').addEventListener('close', () => {
-  document.getElementById('pwd-value').textContent = '';
-});
-
+$id('pwd-overlay').addEventListener('close', () => { $id('pwd-value').textContent = ''; });
 function showPassword(title, mdp) {
-  document.getElementById('pwd-title').textContent = title;
-  document.getElementById('pwd-value').textContent = mdp;
-  document.getElementById('pwd-overlay').showModal();
+  $id('pwd-title').textContent = title;
+  $id('pwd-value').textContent = mdp;
+  $id('pwd-overlay').showModal();
+}
+
+// ── créneaux et alertes proposées ──
+async function loadHoraires() {
+  const id = profilId;
+  try {
+    const list = await api(`/organisations/secouristes/${id}/horaires`);
+    if (id !== profilId) return;
+    // L'API numérote les jours à partir du dimanche ; la semaine commence ici le lundi.
+    list.sort((a, b) => (a.jour_semaine + 6) % 7 - (b.jour_semaine + 6) % 7);
+    const boite = $id('horaires-liste');
+    boite.innerHTML = list.map(h => {
+      const creneau = `${JOURS[h.jour_semaine]}, ${h.heure_debut.slice(0,5)} à ${h.heure_fin.slice(0,5)}`;
+      return `<div class="ligne"><span>${creneau}</span><button class="btn" aria-label="Retirer le créneau : ${creneau}">Retirer</button></div>`;
+    }).join('') || '<p class="ligne">Aucun créneau prévu.</p>';
+    boite.querySelectorAll('button').forEach((b, i) => { b.onclick = () => supprimerHoraire(b, list[i].id); });
+  } catch (e) {
+    if (id !== profilId) return;
+    $id('horaires-liste').replaceChildren();
+    $id('horaires-error').textContent = e.message;
+  }
+}
+
+async function ajouterHoraire() {
+  const err = $id('horaires-error'); err.textContent = '';
+  const btn = $id('btn-creneau'); btn.disabled = true;
+  try {
+    await api(`/organisations/secouristes/${profilId}/horaires`, { method:'POST', body:JSON.stringify({
+      jour_semaine: Number($id('h-jour').value), heure_debut: $id('h-debut').value, heure_fin: $id('h-fin').value
+    }) });
+    loadHoraires();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function supprimerHoraire(btn, horaireId) {
+  btn.disabled = true;
+  try {
+    await api(`/organisations/secouristes/${profilId}/horaires/${horaireId}`, { method:'DELETE' });
+    await loadHoraires();
+    $id('h-jour').focus(); // le bouton utilisé a disparu
+  } catch (e) { btn.disabled = false; $id('horaires-error').textContent = e.message; }
+}
+
+async function loadTentatives() {
+  const id = profilId;
+  try {
+    const list = await api(`/organisations/secouristes/${id}/tentatives`);
+    if (id !== profilId) return;
+    const acceptees = list.filter(t => t.statut === 'acceptee').length;
+    $id('tentatives-resume').textContent = list.length
+      ? `${acceptees} acceptée${acceptees > 1 ? 's' : ''} sur ${list.length} proposée${list.length > 1 ? 's' : ''}`
+      : 'Aucune alerte proposée pour le moment.';
+    $id('tentatives-liste').innerHTML = list.map(t => `
+      <div class="ligne"><div>
+        <span class="type ${esc(t.type_incident)}">${esc(TYPE_LABELS[t.type_incident] || t.type_incident)}</span>
+        <div class="cell-sub">${[dateHeure(t.created_at), distance(t.distance_metres)].filter(Boolean).join(' · ')}</div></div>
+        <span class="badge ${CLASSE_TENTATIVE[t.statut] || ''}">${esc(TENTATIVE_LABELS[t.statut] || t.statut)}</span></div>`).join('');
+  } catch (e) {
+    if (id !== profilId) return;
+    $id('tentatives-liste').replaceChildren();
+    $id('tentatives-resume').textContent = 'Impossible de charger les alertes proposées.';
+  }
+}
+
+function distance(m) {
+  if (m == null) return '';
+  return m < 1000 ? `à ${Math.round(m)} m` : `à ${(m / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`;
 }
 
 // ── organisation ──
-async function chargerDocuments() {
-  try {
-    const docs = await api('/organisations/mes-documents');
-    const box = document.getElementById('org-docs');
-    if (!docs.length) { box.innerHTML = '<div style="color:#95A5A6;font-size:14px">Aucune pièce déposée pour le moment.</div>'; return; }
-    box.innerHTML = docs.map(d => `
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #F4F6F8">
-        <span style="font-size:14px">${DOC_LABELS[d.type_document] || d.type_document} - ${esc(d.nom_original || '')}</span>
-        <span style="color:#95A5A6;font-size:12px">${new Date(d.uploaded_at).toLocaleDateString('fr-FR')}</span>
-      </div>`).join('');
-  } catch (e) { document.getElementById('org-docs').textContent = 'Impossible de charger les pièces justificatives.'; }
-}
-
-async function envoyerDocument() {
-  const err = document.getElementById('doc-error'); err.textContent = '';
-  const input = document.getElementById('doc-file');
-  const file = input.files[0];
-  if (!file) { err.textContent = 'Choisissez un fichier.'; return; }
-  const fd = new FormData();
-  fd.append('type_document', document.getElementById('doc-type').value);
-  fd.append('fichier', file);
-  try {
-    const res = await fetch(`${API}/organisations/documents`, { method:'POST', headers:{ Authorization:`Bearer ${token}` }, body: fd });
-    if (res.status === 401) return logout();
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.message || 'Échec du dépôt');
-    input.value = '';
-    chargerDocuments();
-  } catch (e) { err.textContent = e.message; }
+function banniere(o) {
+  if (o.statut_verification === 'verifie') return '<div class="banner ok">Organisation validée. Vos secouristes en service peuvent recevoir des alertes.</div>';
+  if (o.statut_verification === 'rejete') return `<div class="banner err">Validation refusée${o.motif_rejet ? ' : ' + esc(o.motif_rejet) : ''}. Vos secouristes ne reçoivent pas d'alertes.</div>`;
+  return '<div class="banner warn">Validation en attente. Vos secouristes ne reçoivent pas encore d\'alertes. Déposez une licence ou un agrément dans Mon organisation.</div>';
 }
 
 async function loadOrganisation() {
   chargerDocuments();
   try {
     const o = await api('/organisations/moi');
-    const banner = document.getElementById('org-banner');
-    if (o.statut_verification === 'verifie') banner.innerHTML = `<div class="banner ok">Organisation validée. Les secouristes en service peuvent recevoir des alertes.</div>`;
-    else if (o.statut_verification === 'en_attente') banner.innerHTML = `<div class="banner warn">En attente de validation par un administrateur. Vos secouristes ne seront pas encore sollicités.</div>`;
-    else banner.innerHTML = `<div class="banner err">Demande rejetée${o.motif_rejet ? ' : ' + esc(o.motif_rejet) : ''}.</div>`;
-
-    const statutBadge = { verifie:'b-verifie', en_attente:'b-attente', rejete:'b-rejete' }[o.statut_verification] || 'b-attente';
-    document.getElementById('org-info').innerHTML = `
-      <div class="info-item"><div class="k">Raison sociale</div><div class="v">${esc(o.nom)}</div></div>
-      <div class="info-item"><div class="k">Type</div><div class="v">${o.type === 'etatique' ? 'Étatique' : 'Privé'}</div></div>
-      <div class="info-item"><div class="k">Domaines</div><div class="v">${(o.domaines||[]).map(d => esc(libelleDomaine(d))).join(', ') || '-'}</div></div>
-      <div class="info-item"><div class="k">Validation</div><div class="v"><span class="badge ${statutBadge}">${esc(VERIF_LABELS[o.statut_verification] || o.statut_verification)}</span></div></div>
-      <div class="info-item"><div class="k">Email</div><div class="v">${esc(o.email)}</div></div>
-      <div class="info-item"><div class="k">Téléphone</div><div class="v">${esc(o.telephone||'-')}</div></div>
-      <div class="info-item"><div class="k">Adresse</div><div class="v">${esc(o.adresse||'-')}</div></div>`;
-  } catch (e) { alert(e.message); }
+    $id('org-banner').innerHTML = banniere(o);
+    $id('sec-banner').innerHTML = o.statut_verification === 'verifie' ? '' : banniere(o);
+    $id('org-info').innerHTML = [
+      ['Nom', o.nom], ['Type', o.type === 'etatique' ? 'Étatique' : 'Privé'], ['Domaines', libelleDomaines(o.domaines)],
+      ['Adresse e-mail', o.email], ['Téléphone', o.telephone], ['Adresse', o.adresse]
+    ].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || 'Non renseigné')}</dd></div>`).join('');
+  } catch (e) { toast(e.message, 'err'); }
 }
 
-// ── suivi : heures de service + audit d'attribution ──
-const JOURS = ['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
-const STATUT_TENTATIVE_LABEL = { proposee:'En attente', acceptee:'Acceptée', declinee:'Déclinée', expiree:'Expirée' };
-let suiviSecouristeId = null;
-
-function openSuiviModal(id, nom) {
-  suiviSecouristeId = id;
-  document.getElementById('suivi-title').textContent = `Suivi - ${nom}`;
-  document.getElementById('horaires-error').textContent = '';
-  // Ne pas montrer les horaires de la personne consultée précédemment.
-  for (const section of ['horaires', 'tentatives']) {
-    document.getElementById(section + '-tbody').replaceChildren();
-    document.getElementById(section + '-empty').classList.add('hidden');
-  }
-  document.getElementById('suivi-overlay').showModal();
-  loadHoraires();
-  loadTentatives();
-}
-
-async function loadHoraires() {
-  const id = suiviSecouristeId;
+async function chargerDocuments() {
+  const box = $id('org-docs');
   try {
-    const list = await api(`/organisations/secouristes/${id}/horaires`);
-    if (id !== suiviSecouristeId) return;
-    const tbody = document.getElementById('horaires-tbody');
-    document.getElementById('horaires-empty').classList.toggle('hidden', list.length > 0);
-    tbody.innerHTML = list.map(h => `
-      <tr>
-        <td>${JOURS[h.jour_semaine]}</td>
-        <td>${h.heure_debut.slice(0,5)}</td>
-        <td>${h.heure_fin.slice(0,5)}</td>
-        <td style="text-align:right"><button class="act danger" onclick="supprimerHoraire('${h.id}')">Retirer</button></td>
-      </tr>`).join('');
-  } catch (e) {
-    if (id === suiviSecouristeId) document.getElementById('horaires-error').textContent = e.message;
-  }
+    const docs = await api('/organisations/mes-documents');
+    box.innerHTML = docs.map(d => `<div class="ligne"><div><div class="cell-main">${esc(DOC_LABELS[d.type_document] || d.type_document)}</div>
+      <div class="cell-sub">${esc(d.nom_original || '')}</div></div><span class="cell-sub">${dateCourte(d.uploaded_at)}</span></div>`).join('')
+      || '<p class="ligne">Aucune pièce déposée pour le moment.</p>';
+  } catch { box.innerHTML = '<p class="ligne">Impossible de charger les pièces justificatives.</p>'; }
 }
 
-async function ajouterHoraire() {
-  const err = document.getElementById('horaires-error'); err.textContent = '';
-  const body = {
-    jour_semaine: parseInt(document.getElementById('h-jour').value, 10),
-    heure_debut: document.getElementById('h-debut').value,
-    heure_fin: document.getElementById('h-fin').value
-  };
+async function envoyerDocument() {
+  const err = $id('doc-error'); err.textContent = '';
+  const input = $id('doc-file');
+  if (!input.files[0]) { err.textContent = 'Choisissez un fichier.'; return; }
+  const fd = new FormData();
+  fd.append('type_document', $id('doc-type').value);
+  fd.append('fichier', input.files[0]);
+  const btn = $id('btn-doc'); btn.disabled = true;
   try {
-    await api(`/organisations/secouristes/${suiviSecouristeId}/horaires`, { method:'POST', body:JSON.stringify(body) });
-    loadHoraires();
+    const res = await joindre(`${API}/organisations/documents`, { method:'POST', headers:{ Authorization:`Bearer ${token}` }, body: fd });
+    if (res.status === 401) return logout();
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(messageErreur(json, 'Dépôt impossible. Réessayez.'));
+    input.value = '';
+    toast('Pièce déposée', 'ok');
+    chargerDocuments();
   } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
 }
-
-async function supprimerHoraire(horaireId) {
-  try {
-    await api(`/organisations/secouristes/${suiviSecouristeId}/horaires/${horaireId}`, { method:'DELETE' });
-    loadHoraires();
-  } catch (e) { alert(e.message); }
-}
-
-async function loadTentatives() {
-  const id = suiviSecouristeId;
-  try {
-    const list = await api(`/organisations/secouristes/${id}/tentatives`);
-    if (id !== suiviSecouristeId) return;
-    const tbody = document.getElementById('tentatives-tbody');
-    document.getElementById('tentatives-empty').textContent = 'Aucune proposition reçue pour le moment.';
-    document.getElementById('tentatives-empty').classList.toggle('hidden', list.length > 0);
-    tbody.innerHTML = list.map(t => `
-      <tr>
-        <td>${esc(libelleDomaine(t.type_incident))}</td>
-        <td><span class="badge ${t.statut === 'acceptee' ? 'b-actif' : t.statut === 'declinee' ? 'b-rejete' : 'b-attente'}">${STATUT_TENTATIVE_LABEL[t.statut] || t.statut}</span></td>
-        <td>${t.distance_metres != null ? Math.round(t.distance_metres) + ' m' : '-'}</td>
-        <td>${new Date(t.created_at).toLocaleString('fr-FR')}</td>
-      </tr>`).join('');
-  } catch (e) {
-    if (id !== suiviSecouristeId) return;
-    const message = document.getElementById('tentatives-empty');
-    message.textContent = 'Impossible de charger les propositions.';
-    message.classList.remove('hidden');
-  }
-}
-
-function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 </script>
 </body>
 </html>
