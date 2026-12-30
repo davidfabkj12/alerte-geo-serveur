@@ -3,7 +3,7 @@ const { db } = require('../config/database')
 
 /**
  * Vérifie le token JWT dans le header Authorization, PUIS l'état du compte en base.
- * Injecte req.user = { id, role } si valide. Un compte suspendu (actif=false) est
+ * Injecte req.user = { id, role, version_session } si valide. Un compte suspendu (actif=false) est
  * rejeté en 401 immédiatement, sans attendre l'expiration du JWT : les clients se
  * déconnectent sur 401, ce qui réalise la « déconnexion automatique » des comptes suspendus.
  */
@@ -41,7 +41,7 @@ async function authenticate(req, res, next) {
     if ((decoded.version ?? 0) !== compte.version_session) {
       return res.status(401).json({ success: false, message: 'Session fermée après un changement de mot de passe' })
     }
-    req.user = { id: decoded.id, role: decoded.role }
+    req.user = { id: decoded.id, role: decoded.role, version_session: compte.version_session }
     next()
   } catch (err) {
     next(err)

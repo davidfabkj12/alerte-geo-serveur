@@ -224,6 +224,7 @@ async function reinitialiserMotDePasse({ organisationId, secouristeId }) {
     'UPDATE utilisateurs SET mot_de_passe_hash = $1, version_session = version_session + 1 WHERE id = $2',
     [hash, sec.utilisateur_id]
   )
+  demanderSynchronisationMqtt() // les anciens appareils sont coupés du broker
   return { motDePasse }
 }
 

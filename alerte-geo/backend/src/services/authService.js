@@ -131,7 +131,7 @@ async function login({ email, password }) {
   // Retourner sans le hash. `mqtt` : identifiants personnels du broker (null si
   // le mode par utilisateur est désactivé, ou pour un admin / une organisation).
   const { mot_de_passe_hash, version_session, ...safeUser } = user
-  return { user: safeUser, token, mqtt: identifiantsMqtt(safeUser) }
+  return { user: safeUser, token, mqtt: identifiantsMqtt(user) }
 }
 
 module.exports = {

@@ -6,7 +6,9 @@ const { db } = require('../config/database')
  * Identifiants MQTT par utilisateur.
  *
  * Chaque citoyen ou secouriste actif a son propre compte sur le broker :
- * nom = son id utilisateur, mot de passe = HMAC(MQTT_IDENTIFIANTS_SECRET, id).
+ * nom = son id utilisateur, mot de passe = HMAC(MQTT_IDENTIFIANTS_SECRET, id|version).
+ * La version (utilisateurs.version_session) augmente quand le mot de passe du compte
+ * change : les identifiants gardés par un ancien appareil sont alors refusés.
  * Rien n'est stocké : le mot de passe se recalcule à la demande et est remis à
  * l'application au login (ou via GET /api/auth/mqtt). L'ACL du broker
  * (docker/mosquitto/entrypoint.sh) n'autorise chaque compte qu'à lire SES topics
@@ -15,7 +17,8 @@ const { db } = require('../config/database')
  *
  * Le backend écrit la liste des comptes actifs (hachés au format Mosquitto) dans
  * un volume partagé (MQTT_PASSWD_FILE) ; le conteneur Mosquitto la recharge dès
- * qu'elle change. Un compte suspendu ou supprimé disparaît de la liste.
+ * qu'elle change et coupe les appareils qui n'y sont plus autorisés. Un compte
+ * suspendu ou supprimé disparaît de la liste.
  *
  * Désactivé si MQTT_IDENTIFIANTS_SECRET ou MQTT_PASSWD_FILE manque (tests,
  * broker en ligne type HiveMQ avec identifiants partagés).
@@ -31,14 +34,16 @@ function actif() {
   return !!secret() && !!fichier()
 }
 
-function motDePasseMqtt(utilisateurId) {
-  return crypto.createHmac('sha256', secret()).update(String(utilisateurId)).digest('base64url')
+/** Version 0 : identifiant seul, pour garder valables les accès remis avant les versions. */
+function motDePasseMqtt(utilisateurId, version = 0) {
+  const base = version ? `${utilisateurId}|${version}` : String(utilisateurId)
+  return crypto.createHmac('sha256', secret()).update(base).digest('base64url')
 }
 
 /** Identifiants à remettre à l'application, ou null si le mode par utilisateur est désactivé. */
 function identifiantsMqtt(utilisateur) {
   if (!secret() || !ROLES_MQTT.includes(utilisateur.role)) return null
-  return { username: utilisateur.id, password: motDePasseMqtt(utilisateur.id) }
+  return { username: utilisateur.id, password: motDePasseMqtt(utilisateur.id, utilisateur.version_session) }
 }
 
 /** Ligne du fichier de mots de passe Mosquitto : nom:$7$itérations$sel$hash (base64). */
@@ -50,7 +55,7 @@ async function ligneMosquitto(username, password) {
 }
 
 // Le hachage est volontairement coûteux : on garde les lignes déjà calculées
-// pour ne hacher que les nouveaux comptes à chaque synchronisation.
+// pour ne hacher que les comptes nouveaux ou modifiés à chaque synchronisation.
 const cacheLignes = new Map()
 
 let enCours   = null
@@ -58,7 +63,7 @@ let aRefaire  = false
 
 /**
  * Réécrit la liste des comptes MQTT actifs. Appelée au démarrage puis après
- * chaque création, suspension ou suppression de compte. Les appels rapprochés
+ * chaque création, suspension, suppression ou changement de mot de passe. Les appels rapprochés
  * sont regroupés (une seule écriture en cours, une seule en attente).
  */
 function synchroniserMqtt() {
@@ -71,13 +76,15 @@ function synchroniserMqtt() {
     do {
       aRefaire = false
       const comptes = await db.manyOrNone(
-        `SELECT id FROM utilisateurs WHERE actif = TRUE AND role = ANY($1::role_enum[])`,
+        `SELECT id, version_session FROM utilisateurs WHERE actif = TRUE AND role = ANY($1::role_enum[])`,
         [ROLES_MQTT]
       )
       const lignes = []
-      for (const { id } of comptes) {
-        if (!cacheLignes.has(id)) cacheLignes.set(id, await ligneMosquitto(id, motDePasseMqtt(id)))
-        lignes.push(cacheLignes.get(id))
+      for (const { id, version_session: version } of comptes) {
+        if (cacheLignes.get(id)?.version !== version) {
+          cacheLignes.set(id, { version, ligne: await ligneMosquitto(id, motDePasseMqtt(id, version)) })
+        }
+        lignes.push(cacheLignes.get(id).ligne)
       }
       // Écriture atomique : Mosquitto ne lit jamais un fichier à moitié écrit.
       const tmp = `${fichier()}.tmp`

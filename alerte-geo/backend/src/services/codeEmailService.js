@@ -2,6 +2,7 @@ const crypto = require('crypto')
 const { db } = require('../config/database')
 const courriel = require('../config/courriel')
 const { hashPassword } = require('./authService')
+const { demanderSynchronisationMqtt } = require('./mqttIdentifiants')
 
 const DUREE_MIN = 15
 const ESSAIS_MAX = 5
@@ -101,6 +102,7 @@ async function changerMotDePasse({ email, code, password }) {
     `, [compte.id, hash])
     await t.none('DELETE FROM telephones WHERE utilisateur_id = $1', [compte.id])
   })
+  demanderSynchronisationMqtt() // les anciens appareils sont coupés du broker
   courriel.envoyer({
     to: compte.email,
     subject: 'Votre mot de passe a été changé',
