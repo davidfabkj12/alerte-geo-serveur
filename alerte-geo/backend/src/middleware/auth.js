@@ -30,12 +30,16 @@ async function authenticate(req, res, next) {
   }
 
   try {
-    const compte = await db.oneOrNone('SELECT actif FROM utilisateurs WHERE id = $1', [decoded.id])
+    const compte = await db.oneOrNone('SELECT actif, version_session FROM utilisateurs WHERE id = $1', [decoded.id])
     if (!compte) {
       return res.status(401).json({ success: false, message: 'Compte introuvable' })
     }
     if (!compte.actif) {
       return res.status(401).json({ success: false, message: 'Compte suspendu' })
+    }
+    // Mot de passe changé depuis l'ouverture de cette session. Un jeton sans version date d'avant ce contrôle.
+    if ((decoded.version ?? 0) !== compte.version_session) {
+      return res.status(401).json({ success: false, message: 'Session fermée après un changement de mot de passe' })
     }
     req.user = { id: decoded.id, role: decoded.role }
     next()

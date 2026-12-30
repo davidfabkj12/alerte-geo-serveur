@@ -220,7 +220,10 @@ async function reinitialiserMotDePasse({ organisationId, secouristeId }) {
   const sec = await getSecouristeScoppe(organisationId, secouristeId)
   const motDePasse = genererMotDePasse()
   const hash = await hashPassword(motDePasse)
-  await db.none('UPDATE utilisateurs SET mot_de_passe_hash = $1 WHERE id = $2', [hash, sec.utilisateur_id])
+  await db.none(
+    'UPDATE utilisateurs SET mot_de_passe_hash = $1, version_session = version_session + 1 WHERE id = $2',
+    [hash, sec.utilisateur_id]
+  )
   return { motDePasse }
 }
 

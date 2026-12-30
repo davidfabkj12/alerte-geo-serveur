@@ -4040,6 +4040,189 @@
           }
         }
       }
+    },
+    "/api/auth/mot-de-passe/code": {
+      "post": {
+        "summary": "Recevoir un code de mot de passe oublié",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Réponse identique que le compte existe ou non. Code valable 15 minutes, 5 essais, un envoi par minute et 10 par 24 heures. Sans effet pour un compte administrateur ou suspendu.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Recevoir un code de mot de passe oublié",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
+      }
+    },
+    "/api/auth/mot-de-passe": {
+      "post": {
+        "summary": "Changer le mot de passe avec un code",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Ferme toutes les sessions du compte et retire ses téléphones des notifications.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8
+                  }
+                },
+                "required": [
+                  "email",
+                  "code",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changer le mot de passe avec un code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
+      }
+    },
+    "/api/auth/email/code": {
+      "post": {
+        "summary": "Recevoir un code de vérification d'adresse",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Rôles autorisés : `citoyen`, `secouriste`, `organisation`. Sans effet si l'adresse est déjà confirmée.",
+        "responses": {
+          "200": {
+            "description": "Recevoir un code de vérification d'adresse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
+      }
+    },
+    "/api/auth/email/verifier": {
+      "post": {
+        "summary": "Confirmer son adresse",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Rôles autorisés : `citoyen`, `secouriste`, `organisation`. Aucune fonction n'est bloquée sans cette vérification.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmer son adresse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4192,6 +4375,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "email_verifie": {
+            "type": "boolean",
+            "description": "Adresse e-mail confirmée par un code (connexion et profil)"
           }
         }
       },

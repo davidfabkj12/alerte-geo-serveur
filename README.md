@@ -138,6 +138,11 @@ En développement, Compose seul utilise `FCM_MODE=local` et laisse les envois FC
 attente en l’absence de compte. Isolez les bases locales de la production pour éviter
 de diffuser des fiches de test.
 
+Renseignez `SMTP_URL` et `EMAIL_EXPEDITEUR` dans `.env` pour envoyer les codes de mot de
+passe oublié et de vérification d'adresse. Sans eux, la mise en production s'arrête. Le
+domaine de l'expéditeur doit autoriser votre service d'envoi (SPF et DKIM), sinon les
+messages arrivent dans les indésirables.
+
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```

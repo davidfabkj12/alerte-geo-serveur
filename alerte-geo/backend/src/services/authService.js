@@ -94,7 +94,8 @@ async function register({ nom, prenom, telephone, email, password, role }) {
 async function login({ email, password }) {
 
   const user = await db.oneOrNone(
-    `SELECT id, nom, prenom, telephone, email, mot_de_passe_hash, role, actif
+    `SELECT id, nom, prenom, telephone, email, mot_de_passe_hash, role, actif, version_session,
+            email_verifie_at IS NOT NULL AS email_verifie
      FROM utilisateurs
      WHERE email = $1`,
     [email]
@@ -120,11 +121,11 @@ async function login({ email, password }) {
     throw err
   }
 
-  const token = generateToken({ id: user.id, role: user.role })
+  const token = generateToken({ id: user.id, role: user.role, version: user.version_session })
 
   // Retourner sans le hash. `mqtt` : identifiants personnels du broker (null si
   // le mode par utilisateur est désactivé, ou pour un admin / une organisation).
-  const { mot_de_passe_hash, ...safeUser } = user
+  const { mot_de_passe_hash, version_session, ...safeUser } = user
   return { user: safeUser, token, mqtt: identifiantsMqtt(safeUser) }
 }
 

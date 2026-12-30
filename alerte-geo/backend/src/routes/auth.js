@@ -2,8 +2,9 @@ const express   = require('express')
 const { body } = require('express-validator')
 const { validate } = require('../middleware/validation')
 const authService = require('../services/authService')
-const { authenticate } = require('../middleware/auth')
-const { limiteLogin, limiteInscription } = require('../middleware/rateLimit')
+const { authenticate, authorize } = require('../middleware/auth')
+const codeEmailService = require('../services/codeEmailService')
+const { limiteLogin, limiteInscription, limiteCode, limiteCodeReseau } = require('../middleware/rateLimit')
 const { identifiantsMqtt } = require('../services/mqttIdentifiants')
 
 const router = express.Router()
@@ -65,6 +66,55 @@ router.post('/login', limiteLogin, loginRules, validate, async (req, res, next) 
   }
 })
 
+const emailRule = body('email').isEmail().normalizeEmail().withMessage('Email invalide')
+const codeRule  = body('code').isString().trim().matches(/^[0-9]{6}$/).withMessage('Le code contient 6 chiffres')
+
+// POST /api/auth/mot-de-passe/code — recevoir un code par e-mail (mot de passe oublié)
+router.post('/mot-de-passe/code', limiteCodeReseau, limiteCode, [emailRule], validate, (req, res) => {
+  // Réponse immédiate et identique, que le compte existe ou non.
+  codeEmailService.demanderMotDePasse(req.body.email)
+    .catch(err => console.error('Demande de code impossible :', err.message))
+  res.json({ success: true, message: 'Si un compte existe avec cette adresse, un code vient de lui être envoyé.', data: null })
+})
+
+// POST /api/auth/mot-de-passe — choisir un nouveau mot de passe avec le code reçu
+router.post('/mot-de-passe', limiteCodeReseau, limiteCode,
+  [emailRule, codeRule, body('password').isLength({ min: 8 }).withMessage('Mot de passe minimum 8 caractères')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const { email, code, password } = req.body
+      await codeEmailService.changerMotDePasse({ email, code, password })
+      res.json({ success: true, message: 'Mot de passe changé. Connectez-vous avec le nouveau.', data: null })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// POST /api/auth/email/code — recevoir un code pour confirmer son adresse
+router.post('/email/code', authenticate, authorize('citoyen', 'secouriste', 'organisation'), async (req, res, next) => {
+  try {
+    await codeEmailService.demanderVerification(req.user.id)
+    res.json({ success: true, message: 'Code envoyé', data: null })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// POST /api/auth/email/verifier — confirmer son adresse avec le code reçu
+router.post('/email/verifier', authenticate, authorize('citoyen', 'secouriste', 'organisation'),
+  [codeRule], validate,
+  async (req, res, next) => {
+    try {
+      await codeEmailService.verifierEmail(req.user.id, req.body.code)
+      res.json({ success: true, message: 'Adresse confirmée', data: { email_verifie: true } })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
 // GET /api/auth/mqtt — identifiants personnels du broker MQTT. Pour une session
 // déjà ouverte avant leur introduction (l'app ne les a pas reçus au login).
 router.get('/mqtt', authenticate, (req, res) => {
@@ -80,7 +130,8 @@ router.get('/me', authenticate, async (req, res, next) => {
   try {
     const { db } = require('../config/database')
     const user = await db.oneOrNone(
-      `SELECT id, nom, prenom, telephone, email, role, created_at
+      `SELECT id, nom, prenom, telephone, email, role, created_at,
+              email_verifie_at IS NOT NULL AS email_verifie
        FROM utilisateurs WHERE id = $1`,
       [req.user.id]
     )

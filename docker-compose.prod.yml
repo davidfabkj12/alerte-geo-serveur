@@ -22,6 +22,9 @@ services:
     environment:
       NODE_ENV: production
       FCM_MODE: production
+      EMAIL_MODE: production
+      SMTP_URL: "${SMTP_URL:?définir SMTP_URL dans .env}"
+      EMAIL_EXPEDITEUR: "${EMAIL_EXPEDITEUR:?définir EMAIL_EXPEDITEUR dans .env}"
       FCM_CREDENTIALS: /run/secrets/firebase
       TRUST_PROXY: "1"
       CORS_ORIGINS: "https://${DOMAINE:?définir DOMAINE dans .env}"
