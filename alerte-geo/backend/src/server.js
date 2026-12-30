@@ -12,6 +12,7 @@ const procheRoutes      = require('./routes/proches')
 const organisationRoutes = require('./routes/organisations')
 const villeRoutes = require('./routes/villes')
 const disparitionRoutes = require('./routes/disparitions')
+const telephoneRoutes = require('./routes/telephones')
 const mqttConfig        = require('./config/mqtt')
 const { db }            = require('./config/database')
 const { authenticate }  = require('./middleware/auth')
@@ -64,6 +65,7 @@ app.use('/api/proches',      procheRoutes)
 app.use('/api/organisations', organisationRoutes)
 app.use('/api/villes', villeRoutes)
 app.use('/api/disparitions', disparitionRoutes)
+app.use('/api/telephones', telephoneRoutes)
 
 // GET /api/config/urgence — numéros d'urgence affichés par l'app citoyen quand
 // aucun secouriste n'est disponible. Configurés par le déploiement
@@ -118,6 +120,16 @@ if (process.env.NODE_ENV !== 'test') {
   if (!fcm) console.warn('Firebase désactivé en local, notifications en attente')
   require('./services/diffusionDisparitions').demarrer(fcm)
   require('./services/entretienDisparitions').demarrer()
+
+  const apns = require('./config/apns').configurer()
+  if (!apns) console.warn('Notifications Apple désactivées : les iPhone ne sont pas prévenus')
+  const telephones = require('./services/telephoneService')
+  telephones.configurer({ fcm: fcm?.versTelephone, apns })
+  const purgerTelephones = () => telephones.purger()
+    .catch(err => console.error('Purge des téléphones :', err.message))
+  purgerTelephones()
+  setInterval(purgerTelephones, 24 * 3600 * 1000).unref()
+
   mqttConfig.connect()
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Serveur démarré sur le port ${PORT}`)

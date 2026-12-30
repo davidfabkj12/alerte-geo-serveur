@@ -29,3 +29,33 @@ test('FCM HTTP v1, sujet de ville, données minimales et erreur distante', async
     await new Promise(resolve => serveur.close(resolve))
   }
 })
+
+test('envoi à un téléphone, désinscription distincte d’une panne', async () => {
+  const appels = []
+  const reponses = [[200, '{}'], [404, '{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}'], [404, '{}'], [503, '{}']]
+  const serveur = http.createServer(async (req, res) => {
+    let corps = ''
+    for await (const bloc of req) corps += bloc
+    appels.push(JSON.parse(corps))
+    const [code, texte] = reponses[appels.length - 1]
+    res.writeHead(code).end(texte)
+  })
+  await new Promise(resolve => serveur.listen(0, '127.0.0.1', resolve))
+  try {
+    const { versTelephone } = transport('projet-test', { getAccessToken: async () => ({ token: 'test' }) },
+      'http://127.0.0.1:' + serveur.address().port)
+    const donnees = { type: 'proposition', alerte_id: 'a1' }
+    const envoyer = () => versTelephone({ jeton: 'tel' }, { titre: 'T', texte: 'X', donnees, duree: 45 })
+    expect(await envoyer()).toBe(true)
+    expect(appels[0]).toEqual({ message: {
+      token: 'tel', notification: { title: 'T', body: 'X' }, data: donnees,
+      android: { priority: 'high', ttl: '45s', notification: { channel_id: 'alertes' } }
+    } })
+    expect(await envoyer()).toBe(false)
+    await expect(envoyer()).rejects.toThrow(/refusé/)
+    await expect(envoyer()).rejects.toThrow(/refusé/)
+  } finally {
+    serveur.closeAllConnections()
+    await new Promise(resolve => serveur.close(resolve))
+  }
+})

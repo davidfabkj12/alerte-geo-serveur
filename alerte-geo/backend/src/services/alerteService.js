@@ -1,6 +1,7 @@
 const { db }       = require('../config/database')
 const { publish }  = require('../config/mqtt')
 const { haversine } = require('../utils/haversine')
+const { prevenir } = require('./telephoneService')
 
 // Stratégie de recherche du plus proche secouriste : 'sql' (PostGIS KNN indexé,
 // ~3 ms quel que soit le nombre de secouristes, par défaut) ou 'node' (Haversine
@@ -191,6 +192,7 @@ function publierProposition(alerte, candidat, refusPrecedents = 0) {
     refus_precedents: refusPrecedents,
     timestamp:        new Date().toISOString()
   }, { qos: 1 })
+  prevenir(candidat.utilisateur_id, 'proposition', alerte.id, DELAI_PROPOSITION_S)
 }
 
 /** Enregistre une tentative d'attribution pour [candidat] et la lui publie. */
@@ -222,6 +224,7 @@ async function escalader(alerte) {
     escalade:  'aucun_secouriste',
     timestamp: new Date().toISOString()
   }, { qos: 1 })
+  prevenir(maj.citoyen_utilisateur_id, 'escalade', alerte.id)
   console.warn(`Alerte ${alerte.id} : aucun secouriste disponible dans ${RAYON_MAX_DISPATCH_M} m — escaladée`)
 }
 
@@ -496,6 +499,7 @@ async function creerAlerte({
       position_at:   alerte.position_at,
       timestamp:     new Date().toISOString()
     }, { qos: 1 })
+    prevenir(doublon.utilisateur_id, 'alerte_liee', alerte.id)
 
     console.log(`Alerte ${alerte.id} rattachée à l'intervention ${doublon.id} (doublon géo)`)
   } else {
@@ -775,6 +779,7 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
     },
     { qos: 1 }
   )
+  prevenir(alerte.citoyen_utilisateur_id, statut, alerteId)
 
   // Secouristes à qui l'alerte était encore proposée : retirer la proposition.
   for (const uid of proposesANotifier) {

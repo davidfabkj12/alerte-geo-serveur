@@ -129,6 +129,11 @@ est obligatoire en production. Un fichier absent ou invalide bloque le démarrag
 Le serveur lancé sans Compose en production lit le chemin dans `FCM_CREDENTIALS`.
 Ne copiez jamais cette clé dans une application, une image Docker ou Git.
 
+Le même compte Firebase prévient les téléphones Android des secouristes et des citoyens
+(`PUT /api/telephones`). Pour les iPhone, renseignez les réglages `APNS_*` décrits dans
+`.env.example`. Sans eux, le serveur démarre et l'indique dans son journal. Compose ne
+transmet pas encore ces réglages au conteneur : ajoutez-les avec la clé `.p8` montée en secret.
+
 En développement, Compose seul utilise `FCM_MODE=local` et laisse les envois FCM en
 attente en l’absence de compte. Isolez les bases locales de la production pour éviter
 de diffuser des fiches de test.
