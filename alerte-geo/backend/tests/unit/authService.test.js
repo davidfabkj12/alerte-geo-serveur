@@ -52,6 +52,15 @@ describe('AuthService — fonctions unitaires', () => {
       expect(decoded.role).toBe('secouriste')
     })
 
+    test('session d\'un an pour un citoyen, durée courte pour les autres rôles', () => {
+      const duree = role => {
+        const { iat, exp } = verifyToken(generateToken({ id: 'uuid-1', role }))
+        return exp - iat
+      }
+      expect(duree('citoyen')).toBe(365 * 24 * 3600)
+      for (const role of ['secouriste', 'organisation', 'admin']) expect(duree(role)).toBe(3600)
+    })
+
     test('lève une erreur pour un token invalide', () => {
       expect(() => verifyToken('token.invalide.ici')).toThrow()
     })

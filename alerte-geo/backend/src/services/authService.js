@@ -20,11 +20,16 @@ async function verifyPassword(password, hash) {
 }
 
 /**
- * Génère un token JWT signé
+ * Génère un token JWT signé.
+ * Un citoyen ouvre rarement l'application : une session courte l'obligerait à se
+ * reconnecter en pleine urgence. Suspendre le compte ou changer le mot de passe
+ * ferme la session avant son terme.
  */
 function generateToken(payload) {
   return jwt.sign(payload, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+    expiresIn: payload.role === 'citoyen'
+      ? process.env.JWT_EXPIRES_IN_CITOYEN || '365d'
+      : process.env.JWT_EXPIRES_IN || '7d'
   })
 }
 
