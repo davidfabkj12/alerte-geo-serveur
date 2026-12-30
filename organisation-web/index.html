@@ -28,7 +28,30 @@
       <div class="form-group"><label for="login-pass">Mot de passe</label><input id="login-pass" autocomplete="current-password" type="password" required></div>
       <button class="btn principal large" id="btn-login" type="submit">Se connecter</button>
       <div class="msg-error" id="login-error" role="alert"></div>
+      <div class="auth-switch"><button type="button" onclick="showOubli()">Mot de passe oublié ?</button></div>
       <div class="auth-switch">Pas encore de compte ? <button type="button" onclick="showRegister()">Inscrire mon organisation</button></div>
+    </form>
+    <form class="auth-card hidden" id="oubli-card" onsubmit="event.preventDefault(); demanderCode()">
+      <h1>Mot de passe oublié</h1>
+      <p class="subtitle">Recevez un code à 6 chiffres par e-mail pour choisir un nouveau mot de passe.</p>
+      <div class="form-group"><label for="o-email">Adresse e-mail du compte</label><input id="o-email" autocomplete="email" type="email" required></div>
+      <button class="btn principal large" id="btn-code" type="submit">Recevoir un code</button>
+      <div class="msg-error" id="oubli-error" role="alert"></div>
+      <div class="auth-switch"><button type="button" onclick="if ($id('oubli-card').reportValidity()) showCode()">J'ai déjà un code</button></div>
+      <div class="auth-switch"><button type="button" onclick="showLogin()">Retour à la connexion</button></div>
+    </form>
+    <form class="auth-card hidden" id="code-card" onsubmit="event.preventDefault(); changerMotDePasse()">
+      <h1>Nouveau mot de passe</h1>
+      <p class="subtitle">Tous les appareils connectés à ce compte seront déconnectés.</p>
+      <div class="msg-ok" id="code-ok" role="status" style="margin-bottom:16px"></div>
+      <div class="form-group"><label for="c-email">Adresse e-mail du compte</label><input id="c-email" autocomplete="username" type="email" readonly></div>
+      <div class="form-group"><label for="c-code">Code reçu par e-mail</label><input id="c-code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" title="6 chiffres" required></div>
+      <div class="form-group"><label for="c-pass">Nouveau mot de passe</label><input id="c-pass" autocomplete="new-password" type="password" minlength="8" aria-describedby="c-pass-aide" required>
+        <div class="aide" id="c-pass-aide">8 caractères au minimum</div></div>
+      <button class="btn principal large" id="btn-changer" type="submit">Changer le mot de passe</button>
+      <div class="msg-error" id="code-error" role="alert"></div>
+      <div class="auth-switch">Code non reçu ou expiré ? <button type="button" onclick="showOubli()">Demander un autre code</button></div>
+      <div class="auth-switch"><button type="button" onclick="showLogin()">Retour à la connexion</button></div>
     </form>
     <form class="auth-card hidden" id="register-card" onsubmit="event.preventDefault(); register()">
       <h1>Inscrire une organisation</h1>
@@ -200,8 +223,24 @@ document.querySelectorAll('.nav-item').forEach(el => { el.onclick = () => switch
 if (token && org) showApp();
 
 // ── connexion ──
-function showRegister() { $id('register-ok').textContent = ''; $id('login-card').classList.add('hidden'); $id('register-card').classList.remove('hidden'); $id('r-nom').focus(); }
-function showLogin() { $id('register-card').classList.add('hidden'); $id('login-card').classList.remove('hidden'); $id('login-email').focus(); }
+function montrerCarte(id, champ) {
+  document.querySelectorAll('.auth-card').forEach(c => c.classList.toggle('hidden', c.id !== id));
+  $id('register-ok').textContent = '';
+  $id(champ).focus();
+}
+function showRegister() { montrerCarte('register-card', 'r-nom'); }
+function showLogin() { montrerCarte('login-card', 'login-email'); }
+function showOubli() {
+  $id('oubli-error').textContent = '';
+  $id('o-email').value = $id('o-email').value || $id('login-email').value;
+  montrerCarte('oubli-card', 'o-email');
+}
+function showCode(message = '') {
+  $id('code-card').reset();
+  $id('c-email').value = $id('o-email').value.trim();
+  $id('code-ok').textContent = message; $id('code-error').textContent = '';
+  montrerCarte('code-card', 'c-code');
+}
 
 const messageErreur = (json, defaut) => json.errors?.[0]?.message || json.message || defaut;
 
@@ -220,6 +259,38 @@ async function login() {
     localStorage.setItem('ag_org_user', JSON.stringify(org));
     $id('login-pass').value = '';
     showApp();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function envoyerSansSession(route, corps) {
+  const res = await joindre(`${API}${route}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(corps) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(messageErreur(json, 'Opération impossible. Réessayez.'));
+}
+
+// Le serveur ne dit jamais si le compte existe : la page non plus.
+async function demanderCode() {
+  const err = $id('oubli-error'); err.textContent = '';
+  const btn = $id('btn-code'); btn.disabled = true;
+  try {
+    await envoyerSansSession('/auth/mot-de-passe/code', { email: $id('o-email').value.trim() });
+    showCode('Si un compte existe avec cette adresse, un code vient de lui être envoyé. Il est valable 15 minutes. Regardez aussi dans les indésirables. Attendez une minute avant d\'en demander un autre.');
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function changerMotDePasse() {
+  const err = $id('code-error'); err.textContent = '';
+  const btn = $id('btn-changer'); btn.disabled = true;
+  const email = $id('c-email').value;
+  try {
+    await envoyerSansSession('/auth/mot-de-passe', { email, code: $id('c-code').value, password: $id('c-pass').value });
+    $id('code-card').reset(); $id('oubli-card').reset();
+    showLogin();
+    $id('login-email').value = email; $id('login-pass').value = '';
+    $id('login-pass').focus();
+    $id('register-ok').textContent = 'Mot de passe changé. Connectez-vous avec le nouveau.';
   } catch (e) { err.textContent = e.message; }
   finally { btn.disabled = false; }
 }
@@ -405,7 +476,7 @@ async function toggleActif(s) {
 async function resetMdp(s) {
   if (!await uiDialog({
     title: 'Réinitialiser le mot de passe',
-    message: `L'ancien mot de passe de ${nomComplet(s)} ne fonctionnera plus.`,
+    message: `L'ancien mot de passe de ${nomComplet(s)} ne fonctionnera plus et ses appareils seront déconnectés.`,
     confirmLabel: 'Réinitialiser'
   })) return;
   try {

@@ -11,6 +11,14 @@ Utiliser une base locale de test et des comptes fictifs. Les étapes de démarra
 5. Dans le portail administrateur, filtrer les organisations validées, ouvrir la fiche et visualiser le fichier. Fermer son onglet, puis la fiche.
 6. Se déconnecter. Vérifier que le champ du mot de passe est vide. Après reconnexion, le tableau de bord doit être actif.
 
+## Mot de passe oublié
+
+Le serveur doit pouvoir envoyer des e-mails (`SMTP_URL`), par exemple vers une boîte de test locale.
+
+1. Dans le portail organisation, ouvrir « Mot de passe oublié ? ». L’adresse déjà saisie est reprise. Demander un code pour un compte fictif, puis pour une adresse inconnue : le message est le même.
+2. Entrer un mauvais code. Le refus s’affiche et la saisie reste en place. Entrer le bon code et un nouveau mot de passe. Le portail revient à la connexion avec l’adresse remplie.
+3. Se connecter avec le nouveau mot de passe. Un portail resté ouvert dans un autre navigateur doit revenir à la connexion à l’action suivante.
+
 ## Gestion des secouristes
 
 1. Créer un secouriste fictif nommé `Aline D'Essai`. Fermer la fenêtre des identifiants sans conserver le mot de passe dans les captures.
