@@ -29,8 +29,11 @@ async function creerCitoyen() {
 // 'org.helper.*'/'sec.helper.*' (non préfixés 'attrib.test.') : on les nettoie
 // aussi après chaque test pour éviter qu'un secouriste/org laissé par un test
 // précédent ne fausse le dispatch (plus proche/domaine) du test suivant.
+// D'autres fichiers laissent des alertes attribuées à ces secouristes, créées par
+// d'autres citoyens : elles empêcheraient de les supprimer.
 async function cleanup() {
-  const motifs = [`${PREFIX}%`, 'org.helper.%', 'sec.helper.%']
+  // Secouristes d'abord : supprimer une organisation les supprime en cascade.
+  const motifs = [`${PREFIX}%`, 'sec.helper.%', 'org.helper.%']
   for (const motif of motifs) {
     await db.none(`
       DELETE FROM historique_incidents WHERE alerte_id IN (
@@ -38,11 +41,19 @@ async function cleanup() {
         JOIN citoyens c ON c.id = a.citoyen_id
         JOIN utilisateurs u ON u.id = c.utilisateur_id
         WHERE u.email LIKE $1
+      ) OR alerte_id IN (
+        SELECT a.id FROM alertes a
+        JOIN secouristes s ON s.id = a.secouriste_id
+        JOIN utilisateurs u ON u.id = s.utilisateur_id
+        WHERE u.email LIKE $1
       )
     `, [motif])
     await db.none(`
       DELETE FROM alertes WHERE citoyen_id IN (
         SELECT c.id FROM citoyens c JOIN utilisateurs u ON u.id = c.utilisateur_id
+        WHERE u.email LIKE $1
+      ) OR secouriste_id IN (
+        SELECT s.id FROM secouristes s JOIN utilisateurs u ON u.id = s.utilisateur_id
         WHERE u.email LIKE $1
       )
     `, [motif])
