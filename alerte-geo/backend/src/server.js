@@ -116,6 +116,11 @@ if (process.env.NODE_ENV !== 'test') {
     process.exit(1)
   }
 
+  const courriel = require('./config/courriel')
+  const envoyerCourriel = courriel.configurer()
+  if (!envoyerCourriel) console.warn('E-mails désactivés en local : aucun code ne sera envoyé')
+  courriel.activer(envoyerCourriel)
+
   const fcm = require('./config/firebase').configurer()
   if (!fcm) console.warn('Firebase désactivé en local, notifications en attente')
   require('./services/diffusionDisparitions').demarrer(fcm)

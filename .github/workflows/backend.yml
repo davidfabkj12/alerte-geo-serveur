@@ -73,6 +73,8 @@ jobs:
           MQTT_IDENTIFIANTS_SECRET: x
           DOMAINE: exemple.cd
           ACME_EMAIL: ci@exemple.cd
+          SMTP_URL: x
+          EMAIL_EXPEDITEUR: x
         run: |
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q

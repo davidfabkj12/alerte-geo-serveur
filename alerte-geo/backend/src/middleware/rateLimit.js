@@ -53,4 +53,22 @@ const limiteAlerte = limiteur({
   keyGenerator: (req) => `user:${req.user.id}`
 })
 
-module.exports = { limiteLogin, limiteInscription, limiteAlerte }
+// Demande et saisie d'un code sans connexion : par couple (IP, email), comme la
+// connexion. La limite d'envois par compte est dans codeEmailService.
+const limiteCode = limiteur({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  message: 'Trop de demandes. Réessayez dans quelques minutes.',
+  keyGenerator: (req) =>
+    `${ipKeyGenerator(req.ip)}|${String(req.body?.email || '').toLowerCase()}`
+})
+
+// Large, car un quartier peut partager une même IP : freine l'envoi de codes à une
+// longue liste d'adresses.
+const limiteCodeReseau = limiteur({
+  windowMs: 60 * 60 * 1000,
+  limit: 100,
+  message: 'Trop de demandes depuis ce réseau. Réessayez plus tard.'
+})
+
+module.exports = { limiteCode, limiteCodeReseau, limiteLogin, limiteInscription, limiteAlerte }
