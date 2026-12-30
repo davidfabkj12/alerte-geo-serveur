@@ -19,7 +19,7 @@ trap nettoyer EXIT
 etape() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 
 etape "Fichiers compose (dev et production)"
-VARS=(DB_PASSWORD=x JWT_SECRET=x MQTT_USERNAME=x MQTT_PASSWORD=x MQTT_IDENTIFIANTS_SECRET=x DOMAINE=exemple.cd ACME_EMAIL=ci@exemple.cd)
+VARS=(DB_PASSWORD=x JWT_SECRET=x MQTT_USERNAME=x MQTT_PASSWORD=x MQTT_IDENTIFIANTS_SECRET=x DOMAINE=exemple.cd ACME_EMAIL=ci@exemple.cd SMTP_URL=x EMAIL_EXPEDITEUR=x)
 env "${VARS[@]}" docker compose --env-file /dev/null -f docker-compose.yml config -q
 env "${VARS[@]}" docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.prod.yml config -q
 echo "OK"
