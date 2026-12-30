@@ -28,7 +28,8 @@ const { db } = require('../../src/config/database')
 const { generateToken } = require('../../src/services/authService')
 const { relancerAlertesSansSecouriste } = require('../../src/services/alerteService')
 const { synchroniserMqtt, motDePasseMqtt } = require('../../src/services/mqttIdentifiants')
-const { creerSecouriste } = require('../helpers/secouristeTest')
+const courriel = require('../../src/config/courriel')
+const { creerSecouriste, creerOrganisationVerifiee } = require('../helpers/secouristeTest')
 
 // Zones isolées (est de la RDC), une par scénario.
 const ZONE_ESCALADE = { lat: 3.10, lng: 25.10 }
@@ -239,5 +240,67 @@ describe('Identifiants MQTT personnels', () => {
     const calcule = crypto.pbkdf2Sync(
       motDePasseMqtt(actif.utilisateurId), Buffer.from(sel, 'base64'), +iterations, 64, 'sha512')
     expect(calcule.toString('base64')).toBe(hash)
+  })
+
+  // Vrai si le broker accepterait ce mot de passe d'après la liste écrite.
+  function accepte({ username, password }) {
+    const ligne = fs.readFileSync(process.env.MQTT_PASSWD_FILE, 'utf8').split('\n').find(l => l.startsWith(username))
+    if (!ligne) return false
+    const [, , iterations, sel, hash] = ligne.split(':')[1].split('$')
+    return crypto.pbkdf2Sync(password, Buffer.from(sel, 'base64'), +iterations, 64, 'sha512').toString('base64') === hash
+  }
+  // La route n'attend pas la synchronisation : l'ancien accès doit disparaître sans autre appel.
+  async function attendreRefus(mqtt) {
+    for (let i = 0; i < 100 && accepte(mqtt); i++) await new Promise(r => setTimeout(r, 20))
+    expect(accepte(mqtt)).toBe(false)
+  }
+  const connexion = async (email, password) =>
+    (await request(app).post('/api/auth/login').send({ email, password }).expect(200)).body.data
+
+  test('mot de passe oublié : ancien accès MQTT refusé, nouveau accepté, autres comptes inchangés', async () => {
+    const k = uid()
+    const email = `mqtt.revoque.${k}@alerte.cd`
+    const inscrit = (await request(app).post('/api/auth/register').send({
+      nom: 'Mqtt', prenom: 'Revoque', telephone: `+243940${k.slice(-7)}`, email, password: 'ancienpass1'
+    }).expect(201)).body.data
+    const autre = await creerCitoyen()
+    const autreAcces = { username: autre.utilisateurId, password: motDePasseMqtt(autre.utilisateurId) }
+    await synchroniserMqtt()
+    expect(accepte(inscrit.mqtt)).toBe(true)
+    // Une session ouverte ne change pas d'accès à chaque connexion.
+    expect((await connexion(email, 'ancienpass1')).mqtt).toEqual(inscrit.mqtt)
+
+    let code
+    courriel.activer(async m => { code = code || m.text.match(/\b\d{6}\b/)?.[0] })
+    try {
+      await request(app).post('/api/auth/mot-de-passe/code').send({ email }).expect(200)
+      for (let i = 0; i < 100 && !code; i++) await new Promise(r => setTimeout(r, 20))
+      await request(app).post('/api/auth/mot-de-passe').send({ email, code, password: 'nouveaupass1' }).expect(200)
+    } finally {
+      courriel.activer(null)
+    }
+    await attendreRefus(inscrit.mqtt)
+
+    const { token, mqtt, user } = await connexion(email, 'nouveaupass1')
+    expect(accepte(mqtt)).toBe(true)
+    expect(user).not.toHaveProperty('version_session')
+    const relu = await request(app).get('/api/auth/mqtt').set('Authorization', `Bearer ${token}`).expect(200)
+    expect(relu.body.data).toEqual(mqtt)
+    await request(app).get('/api/auth/mqtt').set('Authorization', `Bearer ${inscrit.token}`).expect(401)
+    expect(accepte(autreAcces)).toBe(true)
+  })
+
+  test('mot de passe réinitialisé par l’organisation : ancien accès MQTT du secouriste refusé', async () => {
+    const org = await creerOrganisationVerifiee()
+    const sec = await creerSecouriste({ organisationId: org.organisationId })
+    const ancien = { username: sec.utilisateurId, password: motDePasseMqtt(sec.utilisateurId) }
+    await synchroniserMqtt()
+    expect(accepte(ancien)).toBe(true)
+
+    const reset = await request(app).post(`/api/organisations/secouristes/${sec.secouristeId}/reset-mdp`)
+      .set('Authorization', `Bearer ${generateToken({ id: org.utilisateurId, role: 'organisation' })}`).expect(200)
+    await attendreRefus(ancien)
+    const { email } = await db.one('SELECT email FROM utilisateurs WHERE id = $1', [sec.utilisateurId])
+    expect(accepte((await connexion(email, reset.body.data.motDePasse)).mqtt)).toBe(true)
   })
 })
