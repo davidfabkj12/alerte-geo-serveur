@@ -33,6 +33,12 @@ const DUREE_RELANCE_H = parseInt(process.env.DUREE_RELANCE_H || '6', 10)
 // pour la même alerte après ce délai : téléphone en veille, réseau coupé…
 const RESOLLICITATION_APRES_S = parseInt(process.env.RESOLLICITATION_APRES_S || '300', 10)
 
+// Sans position reçue pendant ce délai (secondes), un secouriste « en service » n'est
+// plus sollicité : application fermée, téléphone éteint, réseau coupé… Son statut ne
+// change pas, il est de nouveau sollicité dès la position suivante. L'application
+// envoie sa position environ chaque minute.
+const DELAI_SANS_NOUVELLES_S = parseInt(process.env.DELAI_SANS_NOUVELLES_S || '600', 10)
+
 /**
  * [Stratégie « node »] Trouve le secouriste disponible le plus proche.
  * Charge TOUS les secouristes en service puis calcule la distance Haversine
@@ -59,7 +65,8 @@ async function trouverSecouristePlusProche(latitude, longitude, typeIncident, ex
       AND uo.actif = TRUE
       AND $1::type_incident_enum = ANY(o.domaines)
       AND s.id <> ALL($2::uuid[])
-  `, [typeIncident, excludeIds])
+      AND s.derniere_maj_pos > NOW() - make_interval(secs => $3)
+  `, [typeIncident, excludeIds, DELAI_SANS_NOUVELLES_S])
 
   if (!secouristes || secouristes.length === 0) return null
 
@@ -114,10 +121,11 @@ async function trouverSecouristePlusProcheIndexe(latitude, longitude, typeIncide
       AND uo.actif = TRUE
       AND $3::type_incident_enum = ANY(o.domaines)
       AND s.id <> ALL($4::uuid[])
+      AND s.derniere_maj_pos > NOW() - make_interval(secs => $6)
       AND ST_DWithin(s.position::geography, ${point}::geography, $5)
     ORDER BY s.position <-> ${point}
     LIMIT 1
-  `, [latitude, longitude, typeIncident, excludeIds, RAYON_MAX_DISPATCH_M])
+  `, [latitude, longitude, typeIncident, excludeIds, RAYON_MAX_DISPATCH_M, DELAI_SANS_NOUVELLES_S])
 }
 
 /**
