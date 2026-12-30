@@ -44,6 +44,9 @@
     },
     {
       "name": "Utilisateurs"
+    },
+    {
+      "name": "Notifications"
     }
   ],
   "paths": {
@@ -3926,6 +3929,114 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/telephones": {
+      "put": {
+        "summary": "Enregistrer ce téléphone pour les notifications",
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Rôles autorisés : `citoyen`, `secouriste`. Le téléphone est rattaché au dernier compte connecté. À renouveler à chaque ouverture : il est effacé après 30 jours sans signe de vie. Un compte garde ses 5 téléphones les plus récents.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jeton": {
+                    "type": "string",
+                    "minLength": 32,
+                    "maxLength": 1024,
+                    "description": "Adresse du téléphone donnée par Firebase ou Apple"
+                  },
+                  "canal": {
+                    "type": "string",
+                    "enum": [
+                      "fcm",
+                      "apns"
+                    ]
+                  }
+                },
+                "required": [
+                  "jeton",
+                  "canal"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enregistrer ce téléphone pour les notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Ne plus prévenir ce téléphone",
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Rôles autorisés : `citoyen`, `secouriste`. À appeler à la déconnexion. Sans effet si le téléphone est rattaché à un autre compte.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jeton": {
+                    "type": "string",
+                    "minLength": 32,
+                    "maxLength": 1024,
+                    "description": "Adresse du téléphone donnée par Firebase ou Apple"
+                  }
+                },
+                "required": [
+                  "jeton"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ne plus prévenir ce téléphone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
           }
         }
       }
