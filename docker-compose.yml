@@ -74,6 +74,7 @@ services:
       STRATEGIE_RECHERCHE: "${STRATEGIE_RECHERCHE:-sql}"
       JWT_SECRET: "${JWT_SECRET:?définir JWT_SECRET dans .env (32+ caractères aléatoires)}"
       JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-7d}"
+      JWT_EXPIRES_IN_CITOYEN: "${JWT_EXPIRES_IN_CITOYEN:-365d}"
       # Broker MQTT : LOCAL par défaut (Mosquitto ci-dessus, identifiants du .env).
       # Pour un broker EN LIGNE (HiveMQ Cloud), surcharger dans le .env :
       #   MQTT_PROTOCOL=mqtts  MQTT_HOST=xxxxxxxx.s1.eu.hivemq.cloud  MQTT_PORT=8883
