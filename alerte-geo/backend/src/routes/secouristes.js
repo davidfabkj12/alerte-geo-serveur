@@ -6,6 +6,7 @@ const { publish }    = require('../config/mqtt')
 const { authenticate, authorize } = require('../middleware/auth')
 const { chargerSecouriste } = require('../middleware/secouriste')
 const { changerDisponibilite } = require('../services/secouristeService')
+const { listerPropositions, etatProposition } = require('../services/alerteService')
 
 const router = express.Router()
 
@@ -181,24 +182,26 @@ router.get(
   authorize('secouriste'),
   async (req, res, next) => {
     try {
-      const propositions = await db.manyOrNone(
-        `SELECT
-           t.id AS tentative_id, t.distance_metres, t.created_at AS proposee_at,
-           a.id AS alerte_id, a.type_incident, a.latitude, a.longitude, a.description,
-           a.precision_m, a.position_at,
-           (SELECT COUNT(*)::int FROM tentatives_attribution t2
-             WHERE t2.alerte_id = a.id
-               AND t2.statut IN ('declinee', 'expiree')) AS refus_precedents
-         FROM tentatives_attribution t
-         JOIN secouristes s ON s.id = t.secouriste_id
-         JOIN alertes a     ON a.id = t.alerte_id
-         WHERE s.utilisateur_id = $1
-           AND t.statut = 'proposee'
-           AND a.statut = 'en_attente'
-         ORDER BY t.created_at DESC`,
-        [req.user.id]
-      )
+      const propositions = await listerPropositions(req.user.id)
       res.json({ success: true, data: propositions })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// GET /api/secouristes/mes-propositions/:alerteId — où en est une proposition reçue
+router.get(
+  '/mes-propositions/:alerteId',
+  authenticate,
+  authorize('secouriste'),
+  [param('alerteId').isUUID().withMessage('Identifiant invalide')],
+  validate,
+  async (req, res, next) => {
+    try {
+      const etat = await etatProposition(req.params.alerteId, req.user.id)
+      if (!etat) return res.status(404).json({ success: false, message: 'Proposition introuvable' })
+      res.json({ success: true, data: etat })
     } catch (err) {
       next(err)
     }

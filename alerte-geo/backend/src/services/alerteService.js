@@ -889,6 +889,52 @@ async function repondreAttribution({ alerteId, secouristeUserId, decision }) {
 }
 
 /**
+ * Propositions auxquelles ce secouriste peut encore répondre. Les secondes restantes
+ * sont calculées ici : l'horloge d'un téléphone peut être fausse.
+ */
+async function listerPropositions(secouristeUserId) {
+  return db.manyOrNone(`
+    SELECT
+      t.id AS tentative_id, t.distance_metres, t.created_at AS proposee_at,
+      GREATEST(0, CEIL($2 - EXTRACT(EPOCH FROM NOW() - t.created_at)))::int AS secondes_restantes,
+      a.id AS alerte_id, a.type_incident, a.latitude, a.longitude, a.description,
+      a.precision_m, a.position_at,
+      (SELECT COUNT(*)::int FROM tentatives_attribution t2
+        WHERE t2.alerte_id = a.id
+          AND t2.statut IN ('declinee', 'expiree')) AS refus_precedents
+    FROM tentatives_attribution t
+    JOIN secouristes s ON s.id = t.secouriste_id
+    JOIN alertes a     ON a.id = t.alerte_id
+    WHERE s.utilisateur_id = $1
+      AND t.statut = 'proposee'
+      AND a.statut = 'en_attente'
+    ORDER BY t.created_at DESC
+  `, [secouristeUserId, DELAI_PROPOSITION_S])
+}
+
+/**
+ * Où en est la dernière proposition faite à ce secouriste pour cette alerte, pour
+ * que son application explique pourquoi elle a disparu. Renvoie null si l'alerte ne
+ * lui a jamais été proposée. Rien n'est dit de l'alerte elle-même ni du citoyen.
+ */
+async function etatProposition(alerteId, secouristeUserId) {
+  return db.oneOrNone(`
+    SELECT CASE
+      WHEN t.statut IN ('acceptee', 'declinee')                     THEN t.statut::text
+      WHEN a.statut = 'annulee'                                     THEN 'annulee'
+      WHEN a.secouriste_id IS NOT NULL AND a.secouriste_id <> s.id  THEN 'attribuee'
+      ELSE t.statut::text
+    END AS etat
+    FROM tentatives_attribution t
+    JOIN secouristes s ON s.id = t.secouriste_id
+    JOIN alertes a     ON a.id = t.alerte_id
+    WHERE t.alerte_id = $1 AND s.utilisateur_id = $2
+    ORDER BY t.created_at DESC
+    LIMIT 1
+  `, [alerteId, secouristeUserId])
+}
+
+/**
  * Récupère les alertes avec filtres optionnels
  */
 async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
@@ -1045,6 +1091,8 @@ module.exports = {
   creerAlerte,
   mettreAJourStatut,
   repondreAttribution,
+  listerPropositions,
+  etatProposition,
   annulerParCitoyen,
   listerAlertes,
   getAlerteById,

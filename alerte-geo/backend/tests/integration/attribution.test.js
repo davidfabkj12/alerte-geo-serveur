@@ -10,6 +10,7 @@ jest.mock('../../src/config/mqtt', () => ({
 }))
 
 const { creerSecouriste, creerOrganisationVerifiee } = require('../helpers/secouristeTest')
+const { expirerPropositions } = require('../../src/services/alerteService')
 
 const PREFIX = 'attrib.test.'
 let seq = 0
@@ -359,4 +360,68 @@ describe('Attribution — doublon géographique (même type, même zone)', () =>
     expect(tentatives2).toHaveLength(0)
   })
 
+
+  describe('état d\'une proposition', () => {
+    const etat = (alerteId, token) => request(app)
+      .get(`/api/secouristes/mes-propositions/${alerteId}`)
+      .set('Authorization', `Bearer ${token}`)
+
+    async function proposer() {
+      const citoyen = await creerCitoyen()
+      const org     = await creerOrganisationVerifiee({ domaines: ['medical'] })
+      const proche  = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: PROCHE })
+      const loin    = await creerSecouriste({ organisationId: org.organisationId, statut: 'en_service', position: LOIN })
+      const res = await request(app)
+        .post('/api/alertes')
+        .set('Authorization', `Bearer ${citoyen.token}`)
+        .send({ type_incident: 'medical', latitude: POINT.lat, longitude: POINT.lng })
+      return { citoyen, proche, loin, alerteId: res.body.data.alerte.id }
+    }
+
+    test('la liste donne les secondes restantes, jamais négatives', async () => {
+      const { proche, alerteId } = await proposer()
+      const lire = async () => (await request(app)
+        .get('/api/secouristes/mes-propositions')
+        .set('Authorization', `Bearer ${proche.token}`)).body.data[0].secondes_restantes
+
+      const debut = await lire()
+      expect(debut).toBeGreaterThan(40)
+      expect(debut).toBeLessThanOrEqual(45)
+
+      await db.none(`UPDATE tentatives_attribution SET created_at = NOW() - INTERVAL '30 seconds' WHERE alerte_id = $1`, [alerteId])
+      expect(await lire()).toBeLessThanOrEqual(15)
+      await db.none(`UPDATE tentatives_attribution SET created_at = NOW() - INTERVAL '2 minutes' WHERE alerte_id = $1`, [alerteId])
+      expect(await lire()).toBe(0)
+    })
+
+    test('expirée, puis attribuée quand un autre accepte', async () => {
+      const { proche, loin, alerteId } = await proposer()
+      expect((await etat(alerteId, proche.token)).body.data).toEqual({ etat: 'proposee' })
+
+      await db.none(`UPDATE tentatives_attribution SET created_at = NOW() - INTERVAL '2 minutes' WHERE alerte_id = $1`, [alerteId])
+      await expirerPropositions()
+      expect((await etat(alerteId, proche.token)).body.data.etat).toBe('expiree')
+
+      await request(app).patch(`/api/alertes/${alerteId}/repondre`)
+        .set('Authorization', `Bearer ${loin.token}`).send({ decision: 'accepter' })
+      expect((await etat(alerteId, loin.token)).body.data.etat).toBe('acceptee')
+      expect((await etat(alerteId, proche.token)).body.data.etat).toBe('attribuee')
+    })
+
+    test('annulée par le citoyen', async () => {
+      const { citoyen, proche, alerteId } = await proposer()
+      const annulation = await request(app).patch(`/api/alertes/${alerteId}/annuler`)
+        .set('Authorization', `Bearer ${citoyen.token}`)
+      expect(annulation.statusCode).toBe(200)
+      expect((await etat(alerteId, proche.token)).body.data.etat).toBe('annulee')
+    })
+
+    test('refusée à un citoyen, introuvable pour un secouriste jamais sollicité', async () => {
+      const { citoyen, loin, alerteId } = await proposer()
+      expect((await etat(alerteId, citoyen.token)).statusCode).toBe(403)
+      expect((await etat(alerteId, loin.token)).statusCode).toBe(404)
+      expect((await etat('abc', loin.token)).statusCode).toBe(400)
+      expect((await request(app).get(`/api/secouristes/mes-propositions/${alerteId}`)).statusCode).toBe(401)
+    })
+  })
 })
