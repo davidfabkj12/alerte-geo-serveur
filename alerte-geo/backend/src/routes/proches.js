@@ -21,7 +21,7 @@ router.get('/', async (req, res, next) => {
   }
 })
 
-// GET /api/proches/recherche?q=... — rechercher des citoyens à inviter
+// GET /api/proches/recherche?q=... — retrouver un citoyen par numéro ou email complet
 router.get(
   '/recherche',
   [query('q').trim().isLength({ min: 2 }).withMessage('Saisissez au moins 2 caractères')],

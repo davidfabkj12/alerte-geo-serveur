@@ -29,11 +29,6 @@ class ProcheError extends Error {
   }
 }
 
-/** Échappe les jokers LIKE (\\, % et _) : le terme saisi est cherché tel quel. */
-function echapperLike(texte) {
-  return texte.replace(/[\\%_]/g, c => '\\' + c)
-}
-
 /** Masque un email pour l'aperçu : d•••@domaine.cd */
 function masquerEmail(email) {
   if (!email) return null
@@ -336,31 +331,22 @@ async function repondreInvitation(utilisateurId, procheId, reponse) {
 }
 
 /**
- * Recherche de citoyens à inviter. Le nom et le prénom se cherchent en partie ;
- * l'email et le téléphone uniquement en ENTIER (on retrouve quelqu'un dont on
- * connaît déjà le contact, sans pouvoir parcourir l'annuaire par morceaux).
- * Les jokers % et _ sont échappés. La réponse ne contient jamais l'email ni le
- * téléphone en clair, seulement un contact masqué pour reconnaître la personne.
- * Exclut le citoyen connecté lui-même.
+ * Retrouve un citoyen dont on connaît déjà le numéro ou l'email COMPLET. Un nom ne
+ * donne rien : sinon chacun pourrait parcourir les habitants. La réponse ne contient
+ * qu'un contact masqué. Exclut le citoyen connecté lui-même.
  */
 async function rechercherCitoyens(utilisateurId, q) {
-  const brut  = q.trim()
-  const terme = `%${echapperLike(brut)}%`
+  const numero = canonique(q)
   const lignes = await db.manyOrNone(`
     SELECT u.id, u.nom, u.prenom, u.email, u.telephone
     FROM utilisateurs u
     JOIN citoyens c ON c.utilisateur_id = u.id
     WHERE u.id <> $1
       AND u.actif = TRUE
-      AND (
-        u.nom ILIKE $2 OR u.prenom ILIKE $2
-        OR (u.prenom || ' ' || u.nom) ILIKE $2
-        OR LOWER(u.email) = LOWER($3)
-        OR u.telephone = $3
-      )
+      AND (LOWER(u.email) = LOWER($2) OR u.telephone = ANY($3::text[]))
     ORDER BY u.prenom, u.nom
     LIMIT 20
-  `, [utilisateurId, terme, brut])
+  `, [utilisateurId, q.trim(), numero ? ecritures(numero) : []])
   return lignes.map(u => ({
     id:      u.id,
     nom:     u.nom,

@@ -230,8 +230,15 @@ describe('DELETE /api/proches/:id', () => {
 })
 
 describe('GET /api/proches/recherche', () => {
-  test('trouve un citoyen par prénom, sans exposer ses coordonnées', async () => {
-    const res = await request(app).get('/api/proches/recherche?q=CitoyenB')
+  test.each(['CitoyenB', 'Test', 'Test CitoyenB', '+24397033300', '0970333'])('« %s » ne donne rien : ni nom, ni morceau de numéro', async (q) => {
+    const res = await request(app).get('/api/proches/recherche?q=' + encodeURIComponent(q))
+      .set('Authorization', `Bearer ${tokenA}`)
+    expect(res.statusCode).toBe(200)
+    expect(res.body.data).toEqual([])
+  })
+
+  test('trouve un citoyen par son numéro complet, sans exposer ses coordonnées', async () => {
+    const res = await request(app).get('/api/proches/recherche?q=' + encodeURIComponent('0970 333 002'))
       .set('Authorization', `Bearer ${tokenA}`)
     expect(res.statusCode).toBe(200)
     const b = res.body.data.find(u => u.id === idB)
@@ -242,7 +249,7 @@ describe('GET /api/proches/recherche', () => {
   })
 
   test("exclut le citoyen connecté de ses propres résultats", async () => {
-    const res = await request(app).get('/api/proches/recherche?q=CitoyenA')
+    const res = await request(app).get('/api/proches/recherche?q=' + encodeURIComponent(citoyenA.telephone))
       .set('Authorization', `Bearer ${tokenA}`)
     expect(res.statusCode).toBe(200)
     expect(res.body.data.some(u => u.id === idA)).toBe(false)
