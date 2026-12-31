@@ -28,6 +28,23 @@ describe('Serveur — route de santé', () => {
     expect(res.body).toHaveProperty('message')
   })
 
+  test('les numéros d\'urgence se lisent sans compte, une configuration illisible donne une liste vide', async () => {
+    const avant = process.env.NUMEROS_URGENCE
+    const journal = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const numeros = [{ libelle: 'Secours fictif', numero: '000' }]
+      for (const [valeur, attendu] of [[JSON.stringify(numeros), numeros], ['{', []], ['', []]]) {
+        process.env.NUMEROS_URGENCE = valeur
+        const res = await request(app).get('/api/config/urgence').expect(200)
+        expect(res.body).toEqual({ success: true, data: { numeros: attendu } })
+      }
+    } finally {
+      journal.mockRestore()
+      if (avant === undefined) delete process.env.NUMEROS_URGENCE
+      else process.env.NUMEROS_URGENCE = avant
+    }
+  })
+
   test('une panne interne donne un message compréhensible, sans détail technique', async () => {
     const panne = new Error('relation "utilisateurs" does not exist')
     const requetes = ['oneOrNone', 'one', 'manyOrNone', 'any', 'none']

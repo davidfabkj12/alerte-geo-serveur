@@ -112,7 +112,8 @@
         "tags": [
           "Configuration"
         ],
-        "description": "Lus dans la variable `NUMEROS_URGENCE` (JSON). Liste vide si elle est absente : aucun numéro n'est codé en dur.\n\nTout utilisateur connecté.",
+        "description": "Lus dans la variable `NUMEROS_URGENCE` (JSON). Liste vide si elle est absente : aucun numéro n'est codé en dur.\n\nSans authentification : l'application les affiche dès le premier lancement.",
+        "security": [],
         "responses": {
           "200": {
             "description": "Numéros d'urgence",
@@ -151,9 +152,6 @@
                 }
               }
             }
-          },
-          "401": {
-            "$ref": "#/components/responses/NonAuthentifie"
           }
         }
       }
