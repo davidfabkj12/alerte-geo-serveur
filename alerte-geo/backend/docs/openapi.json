@@ -576,7 +576,41 @@
                           "type": "array",
                           "items": {
                             "type": "object",
-                            "additionalProperties": true
+                            "additionalProperties": true,
+                            "properties": {
+                              "secouriste": {
+                                "type": "object",
+                                "nullable": true,
+                                "description": "Nul avant la prise en charge, ou si son compte a été supprimé. Une fois l'alerte terminée, le nom et l'organisation restent ; `telephone`, `latitude` et `longitude` sont nuls.",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "nom": {
+                                    "type": "string"
+                                  },
+                                  "prenom": {
+                                    "type": "string"
+                                  },
+                                  "organisation": {
+                                    "type": "string"
+                                  },
+                                  "telephone": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "latitude": {
+                                    "type": "number",
+                                    "nullable": true
+                                  },
+                                  "longitude": {
+                                    "type": "number",
+                                    "nullable": true
+                                  }
+                                }
+                              }
+                            }
                           }
                         }
                       }
@@ -2116,7 +2150,7 @@
         "tags": [
           "Organisations"
         ],
-        "description": "Rôles autorisés : `organisation`.",
+        "description": "Le compte est supprimé définitivement. Ses interventions terminées et ses rapports restent, sans lien avec lui. Refusé (409) pendant une intervention.\n\nRôles autorisés : `organisation`.",
         "parameters": [
           {
             "name": "id",
@@ -2155,6 +2189,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
           }
         }
       }
