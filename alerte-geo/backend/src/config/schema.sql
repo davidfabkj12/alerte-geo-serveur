@@ -163,13 +163,41 @@ CREATE INDEX idx_tentatives_secouriste  ON tentatives_attribution (secouriste_id
 CREATE TABLE proches (
   id                     UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   citoyen_id             UUID NOT NULL REFERENCES citoyens(id) ON DELETE CASCADE,
-  proche_utilisateur_id  UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  -- Vide pour une demande par numéro, jusqu'à l'accord de la personne (migration 020).
+  proche_utilisateur_id  UUID REFERENCES utilisateurs(id) ON DELETE CASCADE,
   statut_invitation      statut_invite_enum NOT NULL DEFAULT 'invite',
   partage_position       BOOLEAN NOT NULL DEFAULT FALSE,
   created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   reponse_at             TIMESTAMPTZ,
-  UNIQUE(citoyen_id, proche_utilisateur_id)
+  telephone              VARCHAR(20),
+  surnom                 VARCHAR(40),
+  sauf_agression         BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Refus retiré de la liste de l'émetteur : la ligne empêche une nouvelle demande.
+  retire_at              TIMESTAMPTZ,
+  essai_id               UUID,
+  essai_at               TIMESTAMPTZ,
+  essai_recu_at          TIMESTAMPTZ,
+  UNIQUE(citoyen_id, proche_utilisateur_id),
+  CONSTRAINT proches_destinataire_connu CHECK (
+    proche_utilisateur_id IS NOT NULL OR (telephone IS NOT NULL AND statut_invitation <> 'accepte')
+  )
 );
+CREATE UNIQUE INDEX idx_proches_telephone
+  ON proches (citoyen_id, telephone) WHERE telephone IS NOT NULL;
+CREATE INDEX idx_proches_invites
+  ON proches (telephone) WHERE proche_utilisateur_id IS NULL;
+CREATE INDEX idx_proches_utilisateur ON proches (proche_utilisateur_id);
+
+-- Proches prévenus d'un SOS, et ce qu'ils ont répondu (migration 020).
+CREATE TABLE alertes_proches (
+  alerte_id      UUID NOT NULL REFERENCES alertes(id) ON DELETE CASCADE,
+  utilisateur_id UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+  vu_at          TIMESTAMPTZ,
+  reponse        TEXT CHECK (reponse IN ('viens', 'secours')),
+  PRIMARY KEY (alerte_id, utilisateur_id),
+  CHECK (reponse IS NULL OR vu_at IS NOT NULL)
+);
+CREATE INDEX idx_alertes_proches_utilisateur ON alertes_proches (utilisateur_id);
 
 -- Table historique incidents
 CREATE TABLE historique_incidents (

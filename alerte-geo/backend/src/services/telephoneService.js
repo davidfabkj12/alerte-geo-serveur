@@ -4,7 +4,9 @@ const CONSERVATION = '30 days'
 const MAX_PAR_COMPTE = 5
 const NOUVEL_ESSAI_MS = 2000
 
-// Affichés sur l'écran verrouillé : ni nom, ni lieu, ni type d'incident.
+// Affichés sur l'écran verrouillé, et transmis par Google ou Apple : ni nom, ni lieu,
+// ni type d'incident. Exception : le prénom de la personne en danger ou qui fait un
+// essai, montré aux seuls proches qui ont accepté ses SOS.
 const MESSAGES = {
   proposition:  ['Nouvelle proposition', 'Une intervention vous est proposée. Ouvrez l\'application pour répondre.'],
   alerte_liee:  ['Autre signalement', 'Un autre signalement concerne votre intervention en cours.'],
@@ -12,8 +14,19 @@ const MESSAGES = {
   en_route:     ['Secouriste en route', 'Le secouriste est en route vers vous.'],
   sur_place:    ['Secouriste sur place', 'Le secouriste est arrivé.'],
   cloture:      ['Intervention terminée', 'Votre demande est clôturée.'],
-  escalade:     ['Aucun secouriste disponible', 'La recherche continue. Appelez aussi les secours si vous le pouvez.']
+  escalade:     ['Aucun secouriste disponible', 'La recherche continue. Appelez aussi les secours si vous le pouvez.'],
+  invitation:   ['Une demande vous attend', 'Quelqu\'un souhaite que ce téléphone sonne pendant ses SOS. Ouvrez l\'application pour répondre.'],
+  essai:        qui => [`Essai demandé par ${qui}`, 'Tout va bien. Votre téléphone sonnera comme ceci pour un vrai SOS.'],
+
+  proche_sos:         qui => [`${qui} a lancé un SOS`, 'Touchez pour voir où et comment l\'aider.'],
+  proche_sos_discret: qui => [`SOS. N'appelez pas ${qui}`, 'Son téléphone pourrait sonner près d\'un agresseur. Touchez pour l\'aider autrement.'],
+  proche_secouru:         qui => [`Un secouriste va aider ${qui}`, 'Gardez votre téléphone près de vous.'],
+  proche_secouru_discret: qui => [`Un secouriste va aider ${qui}`, 'N\'appelez toujours pas : son téléphone pourrait sonner.'],
+  proche_annule:          qui => [`${qui} : SOS annulé`, 'Prenez de ses nouvelles.'],
+  proche_annule_discret:  qui => [`${qui} : SOS annulé`, 'Prenez de ses nouvelles sans parler du SOS.'],
+  proche_termine:         qui => [`${qui} : intervention terminée`, 'Vous ne voyez plus sa position.']
 }
+const PRENOM_MAX = 30
 
 let transports = {}
 
@@ -60,14 +73,14 @@ async function envoyerA(telephone, message) {
 }
 
 /**
- * Prévient les téléphones d'un compte, en complément de MQTT qui exige une
- * application connectée. Ne rejette jamais : un envoi manqué ne doit ni retarder
- * ni annuler le traitement d'une alerte. [duree] (secondes) : passé ce délai,
- * Firebase et Apple abandonnent une notification non remise.
+ * Envoie [message] aux téléphones d'un compte, en complément de MQTT qui exige une
+ * application connectée. Ne rejette jamais : un envoi manqué ne doit ni retarder ni
+ * annuler le traitement d'une alerte. Sans titre, le message ne fait que réveiller
+ * l'application : Android seulement, Apple ne garantit pas ces réveils.
  */
-async function prevenir(utilisateurId, type, alerteId, duree = 3600) {
-  const canaux = Object.keys(transports)
-  if (!canaux.length || !Object.hasOwn(MESSAGES, type)) return
+async function envoyer(utilisateurId, message) {
+  const canaux = Object.keys(transports).filter(canal => message.titre || canal === 'fcm')
+  if (!canaux.length) return
   try {
     const telephones = await db.any(`
       SELECT t.jeton, t.canal, u.role
@@ -75,15 +88,31 @@ async function prevenir(utilisateurId, type, alerteId, duree = 3600) {
       WHERE t.utilisateur_id = $1 AND u.actif AND t.canal = ANY($2::text[])
         AND t.vu_at > NOW() - $3::interval
     `, [utilisateurId, canaux, CONSERVATION])
-    const [titre, texte] = MESSAGES[type]
-    const message = { titre, texte, duree, donnees: { type, alerte_id: alerteId } }
     const resultats = await Promise.allSettled(telephones.map(t => envoyerA(t, message)))
     const echecs = resultats.filter(r => r.status === 'rejected')
     // Le jeton du téléphone reste hors du journal.
-    if (echecs.length) console.warn(`Notification non remise (${type}, alerte ${alerteId}) : ${echecs[0].reason.message}`)
+    if (echecs.length) {
+      const { type, alerte_id } = message.donnees
+      console.warn(`Notification non remise (${type}${alerte_id ? `, alerte ${alerte_id}` : ''}) : ${echecs[0].reason.message}`)
+    }
   } catch (err) {
     console.error('Lecture des téléphones impossible :', err.message)
   }
 }
 
-module.exports = { configurer, enregistrer, retirer, purger, prevenir }
+/**
+ * Prévient un compte avec un des MESSAGES. [duree] (secondes) : passé ce délai,
+ * Firebase et Apple abandonnent une notification non remise. [groupe] : la suivante
+ * du même groupe la remplace, même si le téléphone était éteint entre les deux.
+ */
+async function prevenir(utilisateurId, type, alerteId, { duree = 3600, prenom, groupe, donnees = {} } = {}) {
+  if (!Object.hasOwn(MESSAGES, type)) return
+  const modele = MESSAGES[type]
+  const [titre, texte] = typeof modele === 'function' ? modele([...prenom].slice(0, PRENOM_MAX).join('')) : modele
+  return envoyer(utilisateurId, {
+    titre, texte, duree, groupe,
+    donnees: { type, ...(alerteId && { alerte_id: alerteId }), ...donnees }
+  })
+}
+
+module.exports = { configurer, enregistrer, retirer, purger, prevenir, envoyer }
