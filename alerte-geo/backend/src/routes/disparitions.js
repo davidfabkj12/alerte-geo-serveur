@@ -57,6 +57,7 @@ router.post('/', authorize('citoyen'), portrait, [
 
 router.get('/', lecteur, repondre(req => service.consulter(req.user)))
 router.get('/veille', gestion, repondre(req => service.veille(req.user)))
+router.get('/miennes', authorize('citoyen'), repondre(req => service.declarees(req.user)))
 router.get('/:id', lecteur, identifiant, validate, repondre(req => service.consulter(req.user, req.params.id)))
 
 router.get('/:id/photo', lecteur, identifiant, query('taille').optional().custom(t => TAILLES.includes(t)), validate, async (req, res, next) => {
@@ -67,6 +68,9 @@ router.get('/:id/photo', lecteur, identifiant, query('taille').optional().custom
     next(err)
   }
 })
+
+router.post('/:id/retrouver', authorize('citoyen'), identifiant, validate,
+  repondre(req => service.retrouver(req.user, req.params.id)))
 
 function decision(action) {
   return repondre(req => service.decider(req.user, req.params.id, action, ['retiree', 'refusee'].includes(action) ? req.body.motif : null))

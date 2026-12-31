@@ -12,8 +12,9 @@ enregistrée sert au ciblage. Les deux transports portent les mêmes données.
 
 Une fiche de mineur déclenche immédiatement une synchronisation. La validation
 d’un adulte ou d’un mineur déclenche aussi `nouvelle`. Un refus, un retrait,
-une clôture ou une expiration après diffusion déclenche `retiree`.
-Un adulte refusé avant diffusion reste silencieux.
+une clôture ou une expiration après diffusion déclenche `retiree`. La clôture
+peut venir d’un gestionnaire ou du déclarant, quand la personne est retrouvée.
+Un adulte refusé, ou retrouvé, avant diffusion reste silencieux.
 
 Les clients doivent synchroniser par identifiant et tolérer les doublons et le
 désordre. Pour `nouvelle`, relire la fiche via l’API authentifiée avant affichage.

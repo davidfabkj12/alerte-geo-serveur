@@ -3347,6 +3347,80 @@
         }
       }
     },
+    "/api/disparitions/miennes": {
+      "get": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Lister ses propres fiches ouvertes",
+        "description": "Citoyen. Fiches qu'il a déclarées et qui ne sont pas fermées, en attente comprises, quelle que soit sa ville de profil. Les 20 plus récentes, sans photo ni téléphone.",
+        "responses": {
+          "200": {
+            "description": "Succès, résultat dans data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "statut": {
+                                "type": "string",
+                                "enum": [
+                                  "en_attente",
+                                  "non_verifiee",
+                                  "validee"
+                                ]
+                              },
+                              "prenom": {
+                                "type": "string"
+                              },
+                              "age": {
+                                "type": "integer"
+                              },
+                              "ville": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "expiration_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "nullable": true
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
     "/api/disparitions/{id}": {
       "get": {
         "tags": [
@@ -3643,6 +3717,81 @@
             }
           }
         ]
+      }
+    },
+    "/api/disparitions/{id}/retrouver": {
+      "post": {
+        "tags": [
+          "Disparitions"
+        ],
+        "summary": "Fermer sa fiche, personne retrouvée",
+        "description": "Citoyen, pour une fiche qu'il a déclarée, même en attente de validation. Définitif : le portrait et le numéro familial sont effacés, et une fiche déjà diffusée est retirée des téléphones. Sans effet sur une fiche déjà fermée, dont l'état est renvoyé : la demande peut être rejouée.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fiche fermée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "statut": {
+                              "type": "string",
+                              "enum": [
+                                "cloturee",
+                                "refusee",
+                                "retiree",
+                                "expiree"
+                              ]
+                            },
+                            "cloture_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
       }
     },
     "/api/disparitions/{id}/photo": {

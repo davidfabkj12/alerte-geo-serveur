@@ -37,7 +37,10 @@ beforeAll(async () => {
       VALUES ('Test','API',$1,$2,'x',$3) RETURNING id,role`,
     ['+24397000004' + Object.keys(comptes).length, role + '@api-disparitions.test', role])
   }
-  await db.none('INSERT INTO citoyens (utilisateur_id,ville_id) VALUES ($1,$2)', [comptes.citoyen.id, ville])
+  comptes.voisin = await db.one(`INSERT INTO utilisateurs (nom, prenom, telephone, email, mot_de_passe_hash, role)
+    VALUES ('Test','Voisin','+243970000049','voisin@api-disparitions.test','x','citoyen') RETURNING id,role`)
+  await db.none('INSERT INTO citoyens (utilisateur_id,ville_id) VALUES ($1,$3),($2,$3)',
+    [comptes.citoyen.id, comptes.voisin.id, ville])
   await db.none(`INSERT INTO organisations (utilisateur_id,nom,ville_id,statut_verification,valide_disparitions)
     VALUES ($1,'Test',$2,'verifie',true)`, [comptes.organisation.id, ville])
 })
@@ -203,6 +206,80 @@ test('portrait allégé dans ses proportions, avec les mêmes droits que le port
 })
 
 const file = () => db.any('SELECT * FROM diffusion_disparitions WHERE ville_id=$1', [ville])
+const portraits = () => fs.readdirSync(path.join(dossier, 'disparitions'))
+
+test('retrouvé avant vérification : fiche fermée, contacts effacés, ville jamais prévenue', async () => {
+  const avant = portraits().length
+  const { body: { data } } = await declarer(18).expect(201)
+  const url = '/' + data.id + '/retrouver'
+  const { body } = await api('citoyen', url, 'post').expect(200)
+  expect(body.data).toMatchObject({ id: data.id, statut: 'cloturee', cloture_at: expect.any(String) })
+  expect(await db.one('SELECT photo_fichier, telephone_famille, motif FROM disparitions WHERE id=$1', [data.id]))
+    .toEqual({ photo_fichier: null, telephone_famille: null, motif: 'Personne retrouvée selon le déclarant' })
+  expect(portraits()).toHaveLength(avant)
+  expect(await file()).toHaveLength(0)
+  // Réponse perdue sur un réseau lent : la demande rejouée donne le même résultat.
+  expect((await api('citoyen', url, 'post').expect(200)).body).toEqual(body)
+  await api('organisation', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true }).expect(409)
+})
+
+test('retrouvé après diffusion : retrait envoyé à la ville, mineur ou adulte validé', async () => {
+  for (const age of [8, 30]) {
+    const { body: { data } } = await declarer(age).expect(201)
+    if (age > 17) await api('organisation', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true }).expect(200)
+    await api('voisin', '/' + data.id).expect(200)
+    await api('citoyen', '/' + data.id + '/retrouver', 'post').expect(200)
+    await api('voisin', '/' + data.id).expect(404)
+    expect((await file()).filter(l => l.disparition_id === data.id)).toMatchObject([{ canal: 'fcm', evenement: 'retiree' }])
+  }
+})
+
+test('seul le déclarant ferme sa fiche, une décision antérieure est conservée', async () => {
+  const { body: { data } } = await declarer(17).expect(201)
+  const url = '/' + data.id + '/retrouver'
+  await request(app).post(base + url).expect(401)
+  await api('voisin', url, 'post').expect(404)
+  for (const role of ['organisation', 'admin', 'secouriste']) await api(role, url, 'post').expect(403)
+  await api('citoyen', '/pas-un-uuid/retrouver', 'post').expect(400)
+  await api('citoyen', '/' + require('crypto').randomUUID() + '/retrouver', 'post').expect(404)
+  await api('citoyen', '/' + data.id).expect(200)
+  await api('admin', '/' + data.id + '/retirer', 'post').send({ motif: 'Erreur' }).expect(200)
+  expect((await api('citoyen', url, 'post').expect(200)).body.data.statut).toBe('retiree')
+  expect((await db.one('SELECT motif FROM disparitions WHERE id=$1', [data.id])).motif).toBe('Erreur')
+})
+
+test('validation et fermeture simultanées : la fiche finit fermée et sans contact', async () => {
+  const { body: { data } } = await declarer(30).expect(201)
+  const [fermeture] = await Promise.all([
+    api('citoyen', '/' + data.id + '/retrouver', 'post'),
+    api('organisation', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true })
+  ])
+  expect(fermeture.status).toBe(200)
+  expect(await db.one('SELECT statut, telephone_famille, photo_fichier FROM disparitions WHERE id=$1', [data.id]))
+    .toEqual({ statut: 'cloturee', telephone_famille: null, photo_fichier: null })
+})
+
+test('mes fiches : les siennes seulement, en attente comprises, même après un changement de ville', async () => {
+  const { body: { data: adulte } } = await declarer(18, { ville_id: autre }).expect(201)
+  const { body: { data: mineur } } = await declarer(17).expect(201)
+  await db.none('UPDATE citoyens SET ville_id=NULL WHERE utilisateur_id=$1', [comptes.citoyen.id])
+  try {
+    const { body: { data } } = await api('citoyen', '/miennes').expect(200).expect('Cache-Control', 'no-store')
+    expect(data).toMatchObject([
+      { id: mineur.id, statut: 'non_verifiee', prenom: 'Test', age: 17, ville: 'Test A' },
+      { id: adulte.id, statut: 'en_attente', age: 18, ville: 'Test B', expiration_at: null }
+    ])
+    expect(JSON.stringify(data)).not.toMatch(/telephone|photo|signalement/)
+    expect((await api('voisin', '/miennes').expect(200)).body.data).toEqual([])
+    await api('citoyen', '/' + adulte.id + '/retrouver', 'post').expect(200)
+    await db.none("UPDATE disparitions SET diffusion_at=now()-interval '8 days', expiration_at=now()-interval '1 day' WHERE id=$1", [mineur.id])
+    expect((await api('citoyen', '/miennes').expect(200)).body.data).toEqual([])
+  } finally {
+    await db.none('UPDATE citoyens SET ville_id=$2 WHERE utilisateur_id=$1', [comptes.citoyen.id, ville])
+  }
+  await request(app).get(base + '/miennes').expect(401)
+  for (const role of ['organisation', 'admin', 'secouriste']) await api(role, '/miennes').expect(403)
+})
 
 test('diffusion réservée aux adultes validés, retrait prioritaire même pendant une tentative', async () => {
   const { body: { data } } = await declarer(18).expect(201)

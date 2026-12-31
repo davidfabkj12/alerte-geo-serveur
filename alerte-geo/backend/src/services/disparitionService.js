@@ -93,6 +93,40 @@ async function portrait(user, id, taille) {
   return taille ? photo.reduire(image, taille) : image
 }
 
+// Fiches encore ouvertes du déclarant, y compris en attente ou dans une autre ville que la sienne.
+function declarees(user) {
+  return db.any(`
+    SELECT d.id, d.statut, d.prenom, d.age, v.nom AS ville, d.created_at, d.expiration_at
+    FROM disparitions d JOIN citoyens c ON c.id=d.declarant_id JOIN villes v ON v.id=d.ville_id
+    WHERE c.utilisateur_id=$1 AND d.cloture_at IS NULL
+      AND (d.expiration_at IS NULL OR d.expiration_at > NOW())
+    ORDER BY d.created_at DESC LIMIT 20`, [user.id])
+}
+
+function fermer(t, id, statut, motif) {
+  return t.one(`UPDATE disparitions SET statut=$2, motif=$3, cloture_at=NOW(),
+    photo_fichier=NULL, telephone_famille=NULL
+    WHERE id=$1 RETURNING id, statut, cloture_at`, [id, statut, motif])
+}
+
+// Le déclarant ferme sa fiche, même avant sa vérification. Une fiche déjà fermée est rendue
+// telle quelle : sur un réseau lent, l'application renvoie une demande dont la réponse s'est perdue.
+async function retrouver(user, id) {
+  let fichier
+  const resultat = await db.tx(async t => {
+    const fiche = await t.oneOrNone(`
+      SELECT d.photo_fichier, d.statut, d.cloture_at FROM disparitions d
+      JOIN citoyens c ON c.id=d.declarant_id
+      WHERE d.id=$1 AND c.utilisateur_id=$2 FOR UPDATE OF d`, [id, user.id])
+    if (!fiche) erreur(404, 'Fiche introuvable')
+    if (fiche.cloture_at) return { id, statut: fiche.statut, cloture_at: fiche.cloture_at }
+    fichier = fiche.photo_fichier
+    return fermer(t, id, 'cloturee', 'Personne retrouvée selon le déclarant')
+  })
+  if (fichier) await photo.supprimer(fichier)
+  return resultat
+}
+
 const transitions = {
   validee: ['en_attente', 'non_verifiee'],
   refusee: ['en_attente', 'non_verifiee'],
@@ -124,13 +158,11 @@ async function decider(user, id, action, motif = null) {
         WHERE id=$1 RETURNING id, statut, expiration_at`, [id])
     }
     fichier = fiche.photo_fichier
-    return t.one(`UPDATE disparitions SET statut=$2, motif=$3, cloture_at=NOW(),
-      photo_fichier=NULL, telephone_famille=NULL
-      WHERE id=$1 RETURNING id, statut, cloture_at`, [id, action, motif])
+    return fermer(t, id, action, motif)
   })
   // Attendre le commit pour ne jamais effacer le portrait en cas de rollback.
   if (fichier) await photo.supprimer(fichier)
   return resultat
 }
 
-module.exports = { declarer, consulter, portrait, decider, veille }
+module.exports = { declarer, consulter, portrait, declarees, retrouver, decider, veille }
