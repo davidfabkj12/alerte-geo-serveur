@@ -208,6 +208,43 @@ test('portrait allégé dans ses proportions, avec les mêmes droits que le port
 const file = () => db.any('SELECT * FROM diffusion_disparitions WHERE ville_id=$1', [ville])
 const portraits = () => fs.readdirSync(path.join(dossier, 'disparitions'))
 
+test('fiche renvoyée après une réponse perdue : une seule fiche, un seul envoi à la ville', async () => {
+  const cle_client = require('crypto').randomUUID()
+  const avant = portraits().length
+  const { body: { data } } = await declarer(8, { cle_client }).expect(201)
+  expect(data.rejouee).toBeUndefined()
+  const [envoi] = await file()
+  const rejeu = await declarer(8, { cle_client: cle_client.toUpperCase() }).expect(200)
+  expect(rejeu.body.data).toEqual({ ...data, rejouee: true })
+  // La file n'est pas reprogrammée : la ville n'est pas prévenue une seconde fois.
+  expect(await file()).toEqual([envoi])
+  expect(portraits()).toHaveLength(avant + 1)
+  // Fermée entre-temps, elle n'est pas rouverte.
+  await api('citoyen', '/' + data.id + '/retrouver', 'post').expect(200)
+  expect((await declarer(8, { cle_client }).expect(200)).body.data).toMatchObject({ id: data.id, statut: 'cloturee', rejouee: true })
+  expect(portraits()).toHaveLength(avant)
+})
+
+test('envois simultanés de la même fiche : une création, aucun portrait en trop', async () => {
+  const cle_client = require('crypto').randomUUID()
+  const avant = portraits().length
+  const reponses = await Promise.all([1, 2, 3, 4].map(() => declarer(30, { cle_client })))
+  expect(reponses.map(r => r.status).sort()).toEqual([200, 200, 200, 201])
+  expect(new Set(reponses.map(r => r.body.data.id)).size).toBe(1)
+  expect(portraits()).toHaveLength(avant + 1)
+})
+
+test('la clé est propre au déclarant, facultative et contrôlée', async () => {
+  const cle_client = require('crypto').randomUUID()
+  const { body: { data } } = await declarer(30, { cle_client }).expect(201)
+  const voisin = await api('voisin', '', 'post').field({ ...fiche, ville_id: ville, age: 30, cle_client })
+    .attach('photo', jpeg, 'portrait.jpg').expect(201)
+  expect(voisin.body.data.id).not.toBe(data.id)
+  const sansCle = [await declarer(30).expect(201), await declarer(30).expect(201)]
+  expect(sansCle[0].body.data.id).not.toBe(sansCle[1].body.data.id)
+  await declarer(30, { cle_client: 'pas-un-uuid' }).expect(400)
+})
+
 test('retrouvé avant vérification : fiche fermée, contacts effacés, ville jamais prévenue', async () => {
   const avant = portraits().length
   const { body: { data } } = await declarer(18).expect(201)

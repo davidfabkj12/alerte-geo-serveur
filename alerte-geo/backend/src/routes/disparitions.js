@@ -22,7 +22,8 @@ function repondre(operation, status = 200) {
   return async (req, res, next) => {
     try {
       const data = await operation(req)
-      res.status(status).json({ success: true, data })
+      // Demande rejouée : 200 et la fiche déjà créée.
+      res.status(data?.rejouee ? 200 : status).json({ success: true, data })
     } catch (err) {
       next(err)
     }
@@ -52,7 +53,8 @@ router.post('/', authorize('citoyen'), portrait, [
   texte('dernier_lieu', 500),
   body('disparition_at').isString().bail().isISO8601({ strict: true, strictSeparator: true })
     .matches(/T.*(Z|[+-]\d\d:\d\d)$/).custom(date => Date.parse(date) <= Date.now()),
-  body('telephone_famille').isString().bail().trim().matches(/^\+?[0-9]{9,15}$/)
+  body('telephone_famille').isString().bail().trim().matches(/^\+?[0-9]{9,15}$/),
+  body('cle_client').optional().isString().bail().isUUID()
 ], validate, repondre(req => service.declarer(req.user, req.body, req.file?.buffer), 201))
 
 router.get('/', lecteur, repondre(req => service.consulter(req.user)))

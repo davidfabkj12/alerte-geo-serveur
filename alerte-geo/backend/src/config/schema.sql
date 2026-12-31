@@ -275,6 +275,8 @@ CREATE TABLE IF NOT EXISTS disparitions (
   telephone_confirme      BOOLEAN NOT NULL DEFAULT FALSE,
   photo_fichier           VARCHAR(255),
   motif                   TEXT,
+  -- Tirée par l'application : une fiche renvoyée n'est jamais créée deux fois (migration 019).
+  cle_client              UUID,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   validation_at           TIMESTAMPTZ,
   diffusion_at            TIMESTAMPTZ,
@@ -299,6 +301,9 @@ CREATE TABLE IF NOT EXISTS disparitions (
 );
 CREATE INDEX IF NOT EXISTS idx_disparitions_ville_statut ON disparitions (ville_id, statut, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_disparitions_declarant ON disparitions (declarant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_disparitions_cle_client
+  ON disparitions (declarant_id, cle_client)
+  WHERE cle_client IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_disparitions_validateur ON disparitions (validateur_id);
 CREATE INDEX IF NOT EXISTS idx_disparitions_expiration ON disparitions (expiration_at) WHERE cloture_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_disparitions_cloture ON disparitions (cloture_at) WHERE cloture_at IS NOT NULL;
