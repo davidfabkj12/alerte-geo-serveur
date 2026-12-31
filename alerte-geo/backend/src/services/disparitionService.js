@@ -5,30 +5,45 @@ function erreur(status, message) {
   throw Object.assign(new Error(message), { status })
 }
 
+// Fiche déjà créée avec cette clé : sur un réseau lent, l'application renvoie sa demande
+// quand la réponse s'est perdue.
+async function dejaRecue(user, cle) {
+  if (!cle) return null
+  const fiche = await db.oneOrNone(`
+    SELECT d.id, d.statut, d.expiration_at FROM disparitions d JOIN citoyens c ON c.id=d.declarant_id
+    WHERE c.utilisateur_id=$1 AND d.cle_client=$2`, [user.id, cle])
+  return fiche && { ...fiche, rejouee: true }
+}
+
 async function declarer(user, donnees, buffer) {
+  const recue = await dejaRecue(user, donnees.cle_client)
+  if (recue) return recue
   const fichier = await photo.enregistrer(buffer)
   try {
     return await inserer(user, donnees, fichier)
   } catch (err) {
     await photo.supprimer(fichier)
     if (err.status === 400) throw err
+    // Deux envois simultanés de la même fiche : l'index unique refuse le second.
+    const premiere = err.code === '23505' && await dejaRecue(user, donnees.cle_client)
+    if (premiere) return premiere
     // Une erreur SQL peut contenir le signalement et le numéro familial.
     throw new Error('Impossible de créer la fiche')
   }
 }
 
 async function inserer(user, donnees, fichier) {
-  const { ville_id, prenom, age, signalement, dernier_lieu, disparition_at, telephone_famille } = donnees
+  const { ville_id, prenom, age, signalement, dernier_lieu, disparition_at, telephone_famille, cle_client } = donnees
   const mineur = age < 18
   const fiche = await db.oneOrNone(`
     INSERT INTO disparitions (declarant_id, ville_id, prenom, age, mineur, signalement,
-      dernier_lieu, disparition_at, telephone_famille, photo_fichier, statut, diffusion_at, expiration_at)
-    SELECT c.id, v.id, $3, $4, $5, $6, $7, $8, $9, $10,
+      dernier_lieu, disparition_at, telephone_famille, photo_fichier, cle_client, statut, diffusion_at, expiration_at)
+    SELECT c.id, v.id, $3, $4, $5, $6, $7, $8, $9, $10, $11,
       CASE WHEN $5 THEN 'non_verifiee' ELSE 'en_attente' END,
       CASE WHEN $5 THEN NOW() END, CASE WHEN $5 THEN NOW() + interval '168 hours' END
     FROM citoyens c JOIN villes v ON v.id = $2 WHERE c.utilisateur_id = $1
     RETURNING id, statut, expiration_at`,
-  [user.id, ville_id, prenom, age, mineur, signalement, dernier_lieu, disparition_at, telephone_famille, fichier])
+  [user.id, ville_id, prenom, age, mineur, signalement, dernier_lieu, disparition_at, telephone_famille, fichier, cle_client || null])
   if (!fiche) erreur(400, 'Profil ou ville introuvable')
   return fiche
 }

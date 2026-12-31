@@ -3272,8 +3272,11 @@
           "Disparitions"
         ],
         "summary": "Déclarer une disparition",
-        "description": "Citoyen. Âge à la disparition. Avant 18 ans, diffusion non vérifiée pendant sept jours. Sinon attente de validation. Photo JPEG ou PNG obligatoire, jusqu’à 5 Mio et 50 mégapixels. Réencodée en JPEG sans métadonnées.",
+        "description": "Citoyen. Âge à la disparition. Avant 18 ans, diffusion non vérifiée pendant sept jours. Sinon attente de validation. Photo JPEG ou PNG obligatoire, jusqu’à 5 Mio et 50 mégapixels. Réencodée en JPEG sans métadonnées. Rejouable sans doublon avec `cle_client` : un rejeu renvoie 200 et la fiche existante dans son état actuel, sans nouvelle diffusion.",
         "responses": {
+          "200": {
+            "description": "Rejeu d'une fiche déjà reçue, `rejouee` vaut vrai dans data"
+          },
           "201": {
             "description": "Succès, résultat dans data"
           },
@@ -3339,6 +3342,11 @@
                   "photo": {
                     "type": "string",
                     "format": "binary"
+                  },
+                  "cle_client": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Tirée par l'application, une par fiche, et renvoyée à chaque tentative."
                   }
                 }
               }
