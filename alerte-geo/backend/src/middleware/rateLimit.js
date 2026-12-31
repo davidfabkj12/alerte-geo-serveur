@@ -79,4 +79,13 @@ const limiteDemandeProche = limiteur({
   keyGenerator: (req) => `user:${req.user.id}`
 })
 
-module.exports = { limiteCode, limiteCodeReseau, limiteLogin, limiteInscription, limiteAlerte, limiteDemandeProche }
+// Mot de passe redemandé et changement de numéro : par compte, pour ne pas essayer des mots
+// de passe sur un téléphone ouvert, ni chercher quels numéros sont inscrits.
+const limiteCompte = limiteur({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  message: 'Trop de tentatives. Réessayez dans quelques minutes.',
+  keyGenerator: (req) => `user:${req.user.id}`
+})
+
+module.exports = { limiteCompte, limiteCode, limiteCodeReseau, limiteLogin, limiteInscription, limiteAlerte, limiteDemandeProche }

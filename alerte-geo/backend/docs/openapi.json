@@ -386,6 +386,76 @@
             "$ref": "#/components/responses/NonAuthentifie"
           }
         }
+      },
+      "patch": {
+        "summary": "Corriger son nom ou son numéro",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Un champ absent ne change pas. Le numéro est refusé (409) s'il appartient à un autre compte, même écrit autrement. Un secouriste passe par son organisation.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "prenom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "telephone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{9,15}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compte modifié",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Utilisateur"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
       }
     },
     "/api/alertes": {
@@ -4878,6 +4948,143 @@
           },
           "403": {
             "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/auth/email": {
+      "patch": {
+        "summary": "Changer d'adresse e-mail",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Mot de passe exigé : 403 s'il est faux, jamais 401, que les applications lisent comme une session fermée. La nouvelle adresse est à confirmer. `code_envoye` : un code vient de lui être envoyé ; faux si un autre est parti depuis moins d'une minute. L'ancienne adresse est prévenue si elle était confirmée.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Adresse changée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "allOf": [
+                            {
+                              "$ref": "#/components/schemas/Utilisateur"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "code_envoye": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
+      }
+    },
+    "/api/auth/suppression": {
+      "post": {
+        "summary": "Supprimer son compte",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Immédiat et définitif. Mot de passe exigé (403 s'il est faux). Refusé (409) pendant un SOS. Un signalement de disparition ouvert est retiré, avec sa photo.\n\nRestent sans aucun lien avec la personne : le type, les heures et la zone (environ 1 km) de ses SOS, et les rapports des secouristes.\n\nUne demande renvoyée après une réponse perdue reçoit 401 : le compte n'existe plus.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compte supprimé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
           }
         }
       }

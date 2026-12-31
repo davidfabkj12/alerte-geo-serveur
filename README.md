@@ -171,6 +171,9 @@ et son suivi.
 
 ## Données personnelles
 
+- Un citoyen supprime lui-même son compte (`POST /api/auth/suppression`), sauf pendant un SOS.
+  Restent, sans lien avec lui, le type, les heures et la zone (environ 1 km) de ses SOS, et les
+  rapports des secouristes, qui peuvent citer un nom.
 - Le secouriste ne voit plus le nom, le numéro ni le lieu exact d'une victime 24 heures après la
   fin de l'intervention (`utils/victime.js`). L'administrateur les voit encore.
 - Un rapport envoyé ne se réécrit plus une fois l'intervention terminée. Il se complète par des
