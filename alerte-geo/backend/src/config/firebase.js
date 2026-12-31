@@ -25,21 +25,30 @@ function transport(projet, authentification, origine = 'https://fcm.googleapis.c
     if (!ok) throw new Error('Envoi Firebase refusé')
   }
 
-  /** Renvoie false si Firebase déclare le téléphone désinscrit. */
-  versVille.versTelephone = async ({ jeton }, { titre, texte, donnees, duree, groupe, silencieux }) => {
+  /**
+   * Renvoie false si Firebase déclare le téléphone désinscrit.
+   *
+   * Une alerte urgente part sans bloc « notification » : l'application l'affiche
+   * elle-même, comme une alarme, sinon Android baisse puis coupe le son des
+   * notifications rapprochées. title, message, channelId et tag sont les noms lus
+   * par expo-notifications.
+   */
+  versVille.versTelephone = async ({ jeton }, { titre, texte, donnees, duree, groupe, silencieux, urgent }) => {
+    // Le son dépend du canal, créé par l'application.
+    const canal = silencieux ? 'alertes-silencieuses' : 'alertes'
+    const alarme = titre && urgent && !silencieux
     const { ok, desinscrit } = await poster({
       token: jeton,
-      ...(titre && { notification: { title: titre, body: texte } }),
-      data: donnees,
+      ...(titre && !alarme && { notification: { title: titre, body: texte } }),
+      data: alarme
+        ? { ...donnees, urgent: 'oui', title: titre, message: texte, channelId: canal, ...(groupe && { tag: groupe }) }
+        : donnees,
       android: {
         priority: 'high', ttl: duree + 's',
         // collapse_key : téléphone éteint, seule la dernière du groupe est remise.
         // tag : téléphone allumé, elle remplace la précédente à l'écran.
         ...(groupe && { collapse_key: groupe }),
-        // Le son dépend du canal, créé par l'application.
-        ...(titre && { notification: {
-          channel_id: silencieux ? 'alertes-silencieuses' : 'alertes', ...(groupe && { tag: groupe })
-        } })
+        ...(titre && !alarme && { notification: { channel_id: canal, ...(groupe && { tag: groupe }) } })
       }
     })
     if (desinscrit) return false

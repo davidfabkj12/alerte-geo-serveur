@@ -30,6 +30,9 @@ const MESSAGES = {
   proche_termine:         qui => [`${qui} : intervention terminée`, 'Vous ne voyez plus sa position.']
 }
 const PRENOM_MAX = 30
+// Doivent sonner à plein volume, même juste après une autre notification. L'essai en
+// fait partie : il doit sonner exactement comme un vrai SOS.
+const URGENTS = ['proposition', 'escalade', 'proche_sos', 'proche_sos_discret', 'essai']
 
 let transports = {}
 
@@ -122,7 +125,7 @@ async function prevenir(utilisateurId, type, alerteId, { duree = 3600, prenom, g
   const modele = MESSAGES[type]
   const [titre, texte] = typeof modele === 'function' ? modele([...prenom].slice(0, PRENOM_MAX).join('')) : modele
   return envoyer(utilisateurId, {
-    titre, texte, duree, groupe,
+    titre, texte, duree, groupe, urgent: URGENTS.includes(type),
     donnees: { type, ...(alerteId && { alerte_id: alerteId }), ...donnees }
   })
 }

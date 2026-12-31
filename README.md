@@ -134,6 +134,10 @@ Le même compte Firebase prévient les téléphones Android des secouristes et d
 `.env.example`. Sans eux, le serveur démarre et l'indique dans son journal. Compose ne
 transmet pas encore ces réglages au conteneur : ajoutez-les avec la clé `.p8` montée en secret.
 
+Sur Android, une alerte urgente (`URGENTS` dans `telephoneService.js`) part en message de
+données, que l'application affiche elle-même comme une alarme : Android baisse puis coupe
+le son des autres notifications quand elles sont rapprochées.
+
 En développement, Compose seul utilise `FCM_MODE=local` et laisse les envois FCM en
 attente en l’absence de compte. Isolez les bases locales de la production pour éviter
 de diffuser des fiches de test.
