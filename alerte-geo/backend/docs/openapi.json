@@ -3651,7 +3651,7 @@
           "Disparitions"
         ],
         "summary": "Consulter le portrait",
-        "description": "Mêmes droits que la fiche. Portrait JPEG sans métadonnées, accès retiré à la clôture ou à l’expiration.",
+        "description": "Mêmes droits que la fiche. Portrait JPEG sans métadonnées, accès retiré à la clôture ou à l’expiration. Sans `taille`, portrait complet (1600 pixels au plus). L'image réduite garde ses proportions, sans recadrage.",
         "responses": {
           "200": {
             "description": "Portrait sans mise en cache",
@@ -3685,6 +3685,18 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "taille",
+            "in": "query",
+            "description": "`vignette` : 240 pixels au plus, pour une liste. `fiche` : 480 pixels au plus.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vignette",
+                "fiche"
+              ]
             }
           }
         ]

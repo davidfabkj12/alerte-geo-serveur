@@ -8,6 +8,8 @@ const dossier = path.join(UPLOAD_DIR, 'disparitions')
 const signatureJPEG = Buffer.from([0xff, 0xd8, 0xff])
 const signaturePNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10])
 const options = { limitInputPixels: 50_000_000, failOn: 'warning' }
+// Plus grand côté en pixels et qualité JPEG, pour une liste ou une fiche lisibles en 2G.
+const tailles = { vignette: [240, 60], fiche: [480, 60] }
 
 function chemin(nom) {
   if (!/^[0-9a-f-]{36}\.jpg$/.test(nom)) {
@@ -51,6 +53,13 @@ async function lire(nom) {
   }
 }
 
+// Calculée à la demande : aucune copie à effacer quand la fiche est retirée.
+function reduire(image, taille) {
+  const [cote, quality] = tailles[taille]
+  return sharp(image, options).resize(cote, cote, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality, mozjpeg: true }).toBuffer()
+}
+
 async function supprimer(nom) {
   try {
     await fs.rm(chemin(nom), { force: true })
@@ -60,4 +69,4 @@ async function supprimer(nom) {
   }
 }
 
-module.exports = { enregistrer, lire, supprimer, dossier }
+module.exports = { enregistrer, lire, reduire, supprimer, dossier, TAILLES: Object.keys(tailles) }

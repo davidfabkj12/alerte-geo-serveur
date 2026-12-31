@@ -180,6 +180,28 @@ test('aucun fichier résiduel si la ville est inconnue', async () => {
   expect(fichiers()).toEqual(avant)
 })
 
+test('portrait allégé dans ses proportions, avec les mêmes droits que le portrait complet', async () => {
+  const pixels = require('crypto').randomBytes(900 * 1200 * 3)
+  const grand = await sharp(pixels, { raw: { width: 900, height: 1200, channels: 3 } }).blur(3).jpeg().toBuffer()
+  const { body: { data } } = await declarer(17, {}, grand).expect(201)
+  const url = '/' + data.id + '/photo'
+  const poids = [(await api('citoyen', url).expect(200)).body.length]
+  for (const [taille, width, height] of [['fiche', 360, 480], ['vignette', 180, 240]]) {
+    const { body } = await api('citoyen', url + '?taille=' + taille).expect(200)
+      .expect('Content-Type', /image\/jpeg/).expect('Cache-Control', 'no-store')
+    expect(await sharp(body).metadata()).toMatchObject({ width, height, format: 'jpeg' })
+    poids.push(body.length)
+  }
+  expect(poids).toEqual([...poids].sort((a, b) => b - a))
+  for (const taille of ['taille=geante', 'taille=', 'taille=fiche&taille=vignette']) await api('citoyen', url + '?' + taille).expect(400)
+  await request(app).get(base + url + '?taille=vignette').expect(401)
+  const { body: { data: attente } } = await declarer(18).expect(201)
+  await api('citoyen', '/' + attente.id + '/photo?taille=vignette').expect(404)
+  // Une petite photo n'est pas agrandie.
+  const vue = await api('admin', '/' + attente.id + '/photo?taille=vignette').expect(200)
+  expect(await sharp(vue.body).metadata()).toMatchObject({ width: 20, height: 12 })
+})
+
 const file = () => db.any('SELECT * FROM diffusion_disparitions WHERE ville_id=$1', [ville])
 
 test('diffusion réservée aux adultes validés, retrait prioritaire même pendant une tentative', async () => {

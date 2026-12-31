@@ -1,10 +1,11 @@
 const router = require('express').Router()
-const { body, param } = require('express-validator')
+const { body, param, query } = require('express-validator')
 const { authenticate, authorize } = require('../middleware/auth')
 const { validate } = require('../middleware/validation')
 const multer = require('multer')
 const { TAILLE_MAX } = require('../config/upload')
 const service = require('../services/disparitionService')
+const { TAILLES } = require('../services/photoDisparition')
 
 router.use((req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -58,9 +59,9 @@ router.get('/', lecteur, repondre(req => service.consulter(req.user)))
 router.get('/veille', gestion, repondre(req => service.veille(req.user)))
 router.get('/:id', lecteur, identifiant, validate, repondre(req => service.consulter(req.user, req.params.id)))
 
-router.get('/:id/photo', lecteur, identifiant, validate, async (req, res, next) => {
+router.get('/:id/photo', lecteur, identifiant, query('taille').optional().custom(t => TAILLES.includes(t)), validate, async (req, res, next) => {
   try {
-    const image = await service.consulter(req.user, req.params.id, true)
+    const image = await service.portrait(req.user, req.params.id, req.query.taille)
     res.type('image/jpeg').send(image)
   } catch (err) {
     next(err)

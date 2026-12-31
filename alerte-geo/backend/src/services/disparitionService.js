@@ -88,6 +88,11 @@ function consulter(user, id = null, avecPhoto = false) {
   })
 }
 
+async function portrait(user, id, taille) {
+  const image = await consulter(user, id, true)
+  return taille ? photo.reduire(image, taille) : image
+}
+
 const transitions = {
   validee: ['en_attente', 'non_verifiee'],
   refusee: ['en_attente', 'non_verifiee'],
@@ -128,4 +133,4 @@ async function decider(user, id, action, motif = null) {
   return resultat
 }
 
-module.exports = { declarer, consulter, decider, veille }
+module.exports = { declarer, consulter, portrait, decider, veille }
