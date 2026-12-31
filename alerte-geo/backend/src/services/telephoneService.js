@@ -12,6 +12,12 @@ const SILENCE = '6 hours'
 // essai, montré aux seuls proches qui ont accepté ses SOS.
 const MESSAGES = {
   proposition:  ['Nouvelle proposition', 'Une intervention vous est proposée. Ouvrez l\'application pour répondre.'],
+  // Remplacent la proposition, sans bruit. L'essentiel d'abord : Android coupe la fin du texte.
+  proposition_expiree: ['Proposition expirée', 'Ne partez pas. Le délai de réponse est passé.'],
+  proposition_annulee: ['SOS annulé', 'Ne partez pas. Cette proposition n\'est plus valable.'],
+  mission_annulee:     ['SOS annulé, ne partez pas', 'L\'intervention qui vous était confiée est annulée.'],
+  // Le secouriste garde une autre intervention : ne surtout pas lui dire de ne pas partir.
+  signalement_annule:  ['Un signalement est annulé', 'Une autre intervention vous reste confiée. Ouvrez l\'application pour la voir.'],
   alerte_liee:  ['Autre signalement', 'Un autre signalement concerne votre intervention en cours.'],
   en_cours:     ['Demande prise en charge', 'Un secouriste a accepté votre demande.'],
   en_route:     ['Secouriste en route', 'Le secouriste est en route vers vous.'],
@@ -32,7 +38,8 @@ const MESSAGES = {
 const PRENOM_MAX = 30
 // Doivent sonner à plein volume, même juste après une autre notification. L'essai en
 // fait partie : il doit sonner exactement comme un vrai SOS.
-const URGENTS = ['proposition', 'escalade', 'proche_sos', 'proche_sos_discret', 'essai']
+const URGENTS = ['proposition', 'mission_annulee', 'escalade', 'proche_sos', 'proche_sos_discret', 'essai']
+const REMPLACEMENTS = ['proposition_expiree', 'proposition_annulee']
 
 let transports = {}
 
@@ -119,14 +126,18 @@ async function envoyer(utilisateurId, message) {
  * Prévient un compte avec un des MESSAGES. [duree] (secondes) : passé ce délai,
  * Firebase et Apple abandonnent une notification non remise. [groupe] : la suivante
  * du même groupe la remplace, même si le téléphone était éteint entre les deux.
+ * [repere] : elle la remplace à l'écran seulement. Firebase ne garde que quatre groupes
+ * par téléphone éteint, trop peu pour en donner un à chaque proposition.
  */
-async function prevenir(utilisateurId, type, alerteId, { duree = 3600, prenom, groupe, donnees = {} } = {}) {
+async function prevenir(utilisateurId, type, alerteId, { duree = 3600, prenom, groupe, repere, donnees = {} } = {}) {
   if (!Object.hasOwn(MESSAGES, type)) return
   const modele = MESSAGES[type]
   const [titre, texte] = typeof modele === 'function' ? modele([...prenom].slice(0, PRENOM_MAX).join('')) : modele
+  const remplace = REMPLACEMENTS.includes(type)
   return envoyer(utilisateurId, {
-    titre, texte, duree, groupe, urgent: URGENTS.includes(type),
-    donnees: { type, ...(alerteId && { alerte_id: alerteId }), ...donnees }
+    titre, texte, duree, groupe, repere, urgent: URGENTS.includes(type),
+    ...(remplace && { remplace, silencieux: true }),
+    donnees: { type, ...(alerteId && { alerte_id: alerteId }), ...(remplace && { silencieux: 'oui' }), ...donnees }
   })
 }
 

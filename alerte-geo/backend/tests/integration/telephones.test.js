@@ -8,7 +8,7 @@ jest.mock('../../src/config/mqtt', () => ({
 }))
 
 const telephones = require('../../src/services/telephoneService')
-const { expirerPropositions } = require('../../src/services/alerteService')
+const { expirerPropositions, relancerAlertesSansSecouriste } = require('../../src/services/alerteService')
 const { creerSecouriste, creerAdmin } = require('../helpers/secouristeTest')
 
 // Loin des autres jeux de test : seuls les secouristes créés ici sont à portée.
@@ -166,5 +166,107 @@ describe('Envoi', () => {
     const alerteId = await creerSos(await creerCitoyen())
     await db.none(`UPDATE tentatives_attribution SET created_at = NOW() - INTERVAL '1 minute' WHERE alerte_id = $1`, [alerteId])
     expect(await expirerPropositions()).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('Proposition qui n’est plus valable', () => {
+  const annuler = (compte, id) => request(app).patch(`/api/alertes/${id}/annuler`).set(auth(compte)).expect(200)
+  const accepter = (sec, id) => request(app).patch(`/api/alertes/${id}/repondre`).set(auth(sec))
+    .send({ decision: 'accepter' }).expect(200)
+
+  let recus, sec
+  const types = () => recus.map(m => m.donnees.type)
+  const dernier = () => recus[recus.length - 1]
+
+  beforeEach(async () => {
+    recus = []
+    telephones.configurer({ fcm: async (_, message) => { recus.push(message); return true } })
+    sec = await creerSecouriste({ statut: 'en_service', position: LIEU })
+    await enregistrer(sec, nouveauJeton()).expect(200)
+  })
+
+  // Un SOS proposé à ce secouriste, et le repère de sa notification.
+  async function proposer() {
+    const citoyen = await creerCitoyen()
+    const id = await creerSos(citoyen)
+    await attendre(() => dernier()?.donnees.alerte_id === id)
+    expect(dernier()).toMatchObject({ urgent: true, donnees: { type: 'proposition' } })
+    // Un groupe par proposition dépasserait la limite de Firebase, téléphone éteint.
+    expect(dernier().groupe).toBeUndefined()
+    return { citoyen, id, repere: dernier().repere }
+  }
+
+  test('SOS annulé avant la réponse : remplacée sans bruit', async () => {
+    const { citoyen, id, repere } = await proposer()
+    await annuler(citoyen, id)
+    await attendre(() => recus.length === 2)
+    expect(dernier()).toMatchObject({
+      titre: 'SOS annulé', texte: expect.stringMatching(/^Ne partez pas\./), repere, silencieux: true, remplace: true, urgent: false,
+      donnees: { type: 'proposition_annulee', alerte_id: id, silencieux: 'oui' }
+    })
+    expect(JSON.stringify(dernier())).not.toMatch(/Nomsecret|medical/)
+  })
+
+  test('délai dépassé : remplacée sans bruit, et reproposée sous un autre repère', async () => {
+    const { id, repere } = await proposer()
+    await db.none(`UPDATE tentatives_attribution SET created_at = NOW() - INTERVAL '1 minute' WHERE alerte_id = $1`, [id])
+    await expirerPropositions()
+    await attendre(() => recus.length === 2)
+    expect(dernier()).toMatchObject({
+      titre: 'Proposition expirée', texte: expect.stringMatching(/^Ne partez pas\./), repere,
+      silencieux: true, remplace: true, donnees: { type: 'proposition_expiree' }
+    })
+
+    await db.none(`UPDATE tentatives_attribution SET decided_at = NOW() - INTERVAL '1 hour' WHERE alerte_id = $1`, [id])
+    await db.none(`UPDATE alertes SET created_at = NOW() - INTERVAL '10 minutes' WHERE id = $1`, [id])
+    await relancerAlertesSansSecouriste()
+    await attendre(() => recus.length === 3)
+    expect(dernier().donnees).toEqual({ type: 'proposition', alerte_id: id })
+    expect(dernier().repere).not.toBe(repere)
+  })
+
+  test('SOS annulé après l’acceptation : le téléphone sonne', async () => {
+    const { citoyen, id, repere } = await proposer()
+    await accepter(sec, id)
+    await annuler(citoyen, id)
+    await attendre(() => recus.length === 2)
+    expect(dernier()).toMatchObject({
+      titre: 'SOS annulé, ne partez pas', repere, urgent: true, donnees: { type: 'mission_annulee', alerte_id: id }
+    })
+    expect(dernier().silencieux).toBeUndefined()
+    expect(dernier().remplace).toBeUndefined()
+  })
+
+  test('un autre signalement du même incident reste actif : jamais « ne partez pas »', async () => {
+    const premier = await proposer()
+    await accepter(sec, premier.id)
+    const second = await creerCitoyen()
+    const lie = await creerSos(second)
+    await attendre(() => types().includes('alerte_liee'))
+
+    await annuler(second, lie)
+    await attendre(() => types().includes('signalement_annule'))
+    expect(JSON.stringify(dernier())).not.toMatch(/ne partez pas/i)
+    expect(dernier().urgent).toBe(false)
+
+    // Le dernier signalement est annulé à son tour : là seulement, l'intervention s'arrête.
+    await annuler(premier.citoyen, premier.id)
+    await attendre(() => types().includes('mission_annulee'))
+    expect(dernier().donnees.alerte_id).toBe(premier.id)
+  })
+
+  test('annulée par un administrateur : prévenu ; par le secouriste lui-même : non', async () => {
+    const statut = (compte, id) => request(app).patch(`/api/alertes/${id}/statut`).set(auth(compte)).send({ statut: 'annulee' }).expect(200)
+    const premier = await proposer()
+    await accepter(sec, premier.id)
+    await statut(await creerAdmin(), premier.id)
+    await attendre(() => types().includes('mission_annulee'))
+
+    const second = await proposer()
+    await accepter(sec, second.id)
+    const avant = recus.length
+    await statut(sec, second.id)
+    await pause(200)
+    expect(recus).toHaveLength(avant)
   })
 })

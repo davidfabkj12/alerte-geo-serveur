@@ -136,7 +136,8 @@ transmet pas encore ces réglages au conteneur : ajoutez-les avec la clé `.p8` 
 
 Sur Android, une alerte urgente (`URGENTS` dans `telephoneService.js`) part en message de
 données, que l'application affiche elle-même comme une alarme : Android baisse puis coupe
-le son des autres notifications quand elles sont rapprochées.
+le son des autres notifications quand elles sont rapprochées. Une proposition annulée ou expirée
+est remplacée sans bruit (`REMPLACEMENTS`) ; un SOS annulé après l'acceptation sonne.
 
 En développement, Compose seul utilise `FCM_MODE=local` et laisse les envois FCM en
 attente en l’absence de compte. Isolez les bases locales de la production pour éviter
