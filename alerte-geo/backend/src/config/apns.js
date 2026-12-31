@@ -37,7 +37,7 @@ function transport({ cle, cleId, equipe, sujets, origine }) {
     return 'bearer ' + jeton.valeur
   }
 
-  async function envoyer({ jeton: telephone, role }, { titre, texte, donnees, duree, groupe }) {
+  async function envoyer({ jeton: telephone, role }, { titre, texte, donnees, duree, groupe, silencieux }) {
     const { statut } = await new Promise((resoudre, rejeter) => {
       const requete = connexion().request({
         ':method': 'POST',
@@ -60,7 +60,10 @@ function transport({ cle, cleId, equipe, sujets, origine }) {
       requete.resume()
       // « body » : clé où expo-notifications lit les données sur iPhone.
       requete.end(JSON.stringify({
-        aps: { alert: { title: titre, body: texte }, sound: 'default' },
+        aps: {
+          alert: { title: titre, body: texte },
+          ...(silencieux ? { 'interruption-level': 'passive' } : { sound: 'default' })
+        },
         body: donnees
       }))
     })

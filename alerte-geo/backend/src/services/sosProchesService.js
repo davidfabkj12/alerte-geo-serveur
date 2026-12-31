@@ -1,22 +1,18 @@
 const { db } = require('../config/database')
 const { publish } = require('../config/mqtt')
 const { prevenir } = require('./telephoneService')
+const { TYPES_DISCRETS, estDiscret } = require('../utils/discretion')
 
 /**
  * SOS d'un citoyen vu par ses proches : qui est prévenu, ce qu'ils voient, ce qu'ils
  * répondent. La position n'est donnée que pendant le SOS, jamais avant ni après.
  */
 
-// Appeler la victime peut la mettre en danger. « autre » en fait partie : c'est aussi
-// ce qu'envoie l'application quand la personne n'a pas eu le temps de choisir.
-const TYPES_DISCRETS = ['securite', 'autre']
 const TERMINES = ['cloture', 'annulee']
 // Au-delà, un SOS jamais clos ne montre plus rien aux proches.
 const VISIBLE = '24 hours'
 // Un proche dont le téléphone était éteint apprend le SOS, ou sa fin, en le rallumant.
 const DUREE_NOTIFICATION_S = 6 * 3600
-
-const estDiscret = type => TYPES_DISCRETS.includes(type)
 
 /**
  * Lien encore valable entre l'auteur du SOS `a` et le proche prévenu `ap`. Retirer un

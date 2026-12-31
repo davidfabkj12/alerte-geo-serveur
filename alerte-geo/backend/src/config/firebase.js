@@ -26,7 +26,7 @@ function transport(projet, authentification, origine = 'https://fcm.googleapis.c
   }
 
   /** Renvoie false si Firebase déclare le téléphone désinscrit. */
-  versVille.versTelephone = async ({ jeton }, { titre, texte, donnees, duree, groupe }) => {
+  versVille.versTelephone = async ({ jeton }, { titre, texte, donnees, duree, groupe, silencieux }) => {
     const { ok, desinscrit } = await poster({
       token: jeton,
       ...(titre && { notification: { title: titre, body: texte } }),
@@ -36,7 +36,10 @@ function transport(projet, authentification, origine = 'https://fcm.googleapis.c
         // collapse_key : téléphone éteint, seule la dernière du groupe est remise.
         // tag : téléphone allumé, elle remplace la précédente à l'écran.
         ...(groupe && { collapse_key: groupe }),
-        ...(titre && { notification: { channel_id: 'alertes', ...(groupe && { tag: groupe }) } })
+        // Le son dépend du canal, créé par l'application.
+        ...(titre && { notification: {
+          channel_id: silencieux ? 'alertes-silencieuses' : 'alertes', ...(groupe && { tag: groupe })
+        } })
       }
     })
     if (desinscrit) return false

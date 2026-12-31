@@ -1,8 +1,11 @@
 const { db } = require('../config/database')
+const { TYPES_DISCRETS } = require('../utils/discretion')
 
 const CONSERVATION = '30 days'
 const MAX_PAR_COMPTE = 5
 const NOUVEL_ESSAI_MS = 2000
+// Un SOS jamais clos ne rend pas le téléphone muet au-delà.
+const SILENCE = '6 hours'
 
 // Affichés sur l'écran verrouillé, et transmis par Google ou Apple : ni nom, ni lieu,
 // ni type d'incident. Exception : le prénom de la personne en danger ou qui fait un
@@ -77,18 +80,27 @@ async function envoyerA(telephone, message) {
  * application connectée. Ne rejette jamais : un envoi manqué ne doit ni retarder ni
  * annuler le traitement d'une alerte. Sans titre, le message ne fait que réveiller
  * l'application : Android seulement, Apple ne garantit pas ces réveils.
+ *
+ * Tant que ce compte a un SOS discret en cours, tout message s'affiche en silence :
+ * un secouriste qui accepte ne doit pas faire sonner le téléphone de la victime.
  */
 async function envoyer(utilisateurId, message) {
   const canaux = Object.keys(transports).filter(canal => message.titre || canal === 'fcm')
   if (!canaux.length) return
   try {
     const telephones = await db.any(`
-      SELECT t.jeton, t.canal, u.role
+      SELECT t.jeton, t.canal, u.role, EXISTS (
+        SELECT 1 FROM alertes a JOIN citoyens c ON c.id = a.citoyen_id
+        WHERE c.utilisateur_id = u.id AND a.statut NOT IN ('cloture', 'annulee')
+          AND a.type_incident::text = ANY($4) AND a.created_at > NOW() - $5::interval
+      ) AS silencieux
       FROM telephones t JOIN utilisateurs u ON u.id = t.utilisateur_id
       WHERE t.utilisateur_id = $1 AND u.actif AND t.canal = ANY($2::text[])
         AND t.vu_at > NOW() - $3::interval
-    `, [utilisateurId, canaux, CONSERVATION])
-    const resultats = await Promise.allSettled(telephones.map(t => envoyerA(t, message)))
+    `, [utilisateurId, canaux, CONSERVATION, TYPES_DISCRETS, SILENCE])
+    const resultats = await Promise.allSettled(telephones.map(({ silencieux, ...t }) => envoyerA(t, silencieux
+      ? { ...message, silencieux, donnees: { ...message.donnees, silencieux: 'oui' } }
+      : message)))
     const echecs = resultats.filter(r => r.status === 'rejected')
     // Le jeton du téléphone reste hors du journal.
     if (echecs.length) {
