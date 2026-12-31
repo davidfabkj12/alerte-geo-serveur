@@ -34,6 +34,22 @@ const creerAlerteRules = [
   body('position_at').optional().isISO8601().withMessage('Heure de position invalide')
 ]
 
+// Le numéro et la position servent pendant l'intervention. Ensuite, la position serait
+// celle du secouriste au moment de la lecture : le citoyen pourrait le suivre sans fin.
+function secouristePourCitoyen(a) {
+  const enCours = !sosProches.TERMINES.includes(a.statut)
+  const nombre = valeur => (enCours && valeur != null ? parseFloat(valeur) : null)
+  return {
+    id:           a.sec_utilisateur_id, // user id (expéditeur des positions sur suivi/citoyen/{id})
+    nom:          a.sec_nom,
+    prenom:       a.sec_prenom,
+    telephone:    enCours ? a.sec_telephone : null,
+    organisation: a.sec_organisation,
+    latitude:     nombre(a.sec_latitude),
+    longitude:    nombre(a.sec_longitude)
+  }
+}
+
 const statutRules = [
   param('id').isUUID().withMessage('ID alerte invalide'),
   body('statut')
@@ -147,15 +163,7 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       escaladee:     !!a.escaladee_at && a.statut === 'en_attente' && !a.secouriste_id,
       // Le secouriste est assigné dès le dispatch (pour qu'il voie l'alerte dans sa
       // liste), mais on ne l'expose au citoyen qu'à partir de la prise en charge.
-      secouriste:    (a.secouriste_id && a.statut !== 'en_attente') ? {
-        id:           a.sec_utilisateur_id, // user id (expéditeur des positions sur suivi/citoyen/{id})
-        nom:          a.sec_nom,
-        prenom:       a.sec_prenom,
-        telephone:    a.sec_telephone,
-        organisation: a.sec_organisation,
-        latitude:     a.sec_latitude  != null ? parseFloat(a.sec_latitude)  : null,
-        longitude:    a.sec_longitude != null ? parseFloat(a.sec_longitude) : null
-      } : null
+      secouriste:    (a.secouriste_id && a.statut !== 'en_attente') ? secouristePourCitoyen(a) : null
     }))
 
     res.json({ success: true, data: alertes })

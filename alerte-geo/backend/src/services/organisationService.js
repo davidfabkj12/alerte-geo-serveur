@@ -207,10 +207,37 @@ async function majSecouriste({ organisationId, secouristeId, actif, statut }) {
   `, [secouristeId])
 }
 
-/** Supprime un secouriste (suppression du compte utilisateur → cascade). */
+/**
+ * Supprime un secouriste et son compte. Ses interventions terminées et ses rapports
+ * restent, sans lien avec lui. Refusé pendant une intervention : la victime perdrait
+ * son secouriste.
+ */
 async function supprimerSecouriste({ organisationId, secouristeId }) {
   const sec = await getSecouristeScoppe(organisationId, secouristeId)
-  await db.none('DELETE FROM utilisateurs WHERE id = $1', [sec.utilisateur_id])
+  await db.tx(async t => {
+    // L'alerte avant le secouriste, comme partout ailleurs : l'ordre inverse
+    // provoquerait un interblocage avec une acceptation au même instant.
+    await t.any(`
+      SELECT id FROM alertes
+      WHERE secouriste_id = $1 OR id IN (
+        SELECT alerte_id FROM tentatives_attribution WHERE secouriste_id = $1 AND statut = 'proposee'
+      )
+      ORDER BY id FOR UPDATE
+    `, [secouristeId])
+    await t.any('SELECT id FROM secouristes WHERE id = $1 FOR UPDATE', [secouristeId])
+    // Requête séparée : elle voit une acceptation validée pendant l'attente.
+    const active = await t.oneOrNone(`
+      SELECT 1 FROM alertes
+      WHERE secouriste_id = $1 AND statut NOT IN ('cloture', 'annulee') LIMIT 1
+    `, [secouristeId])
+    if (active) {
+      const err = new Error('Ce secouriste est en intervention. Attendez la fin pour supprimer son compte.')
+      err.status = 409
+      throw err
+    }
+    await t.none('UPDATE alertes SET secouriste_id = NULL WHERE secouriste_id = $1', [secouristeId])
+    await t.none('DELETE FROM utilisateurs WHERE id = $1', [sec.utilisateur_id])
+  })
   demanderSynchronisationMqtt()
   return { id: secouristeId }
 }
