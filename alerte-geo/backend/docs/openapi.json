@@ -1296,6 +1296,76 @@
         }
       }
     },
+    "/api/secouristes/mes-propositions/{alerteId}": {
+      "get": {
+        "summary": "État d'une proposition reçue",
+        "tags": [
+          "Secouristes"
+        ],
+        "description": "Explique pourquoi une proposition n'est plus dans la liste. Ne donne rien de plus sur l'alerte ni sur le citoyen.\n\nRôles autorisés : `secouriste`.",
+        "parameters": [
+          {
+            "name": "alerteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "État de la dernière proposition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "etat": {
+                              "type": "string",
+                              "enum": [
+                                "proposee",
+                                "acceptee",
+                                "declinee",
+                                "expiree",
+                                "annulee",
+                                "attribuee"
+                              ],
+                              "description": "`annulee` : l'alerte a été annulée. `attribuee` : un autre secouriste l'a prise. `expiree` : pas de réponse dans le délai."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
+      }
+    },
     "/api/secouristes/moi": {
       "get": {
         "summary": "Profil du secouriste connecté",
@@ -4628,6 +4698,11 @@
           "proposee_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "secondes_restantes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Temps restant pour répondre, calculé par le serveur."
           },
           "alerte_id": {
             "type": "string",
