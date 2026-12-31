@@ -297,16 +297,28 @@ describe('invitation par identifiant (depuis la recherche)', () => {
   })
 })
 
-describe('réactivation après refus', () => {
-  test('réinviter un proche qui avait refusé — repasse à invite', async () => {
-    const invit = await request(app).post('/api/proches')
-      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
-    await request(app).patch(`/api/proches/${invit.body.data.id}`)
-      .set('Authorization', `Bearer ${tokenB}`).send({ reponse: 'refuse' })
+describe('après un refus', () => {
+  const inviter = () => request(app).post('/api/proches')
+    .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
+  const reseau = async () => (await request(app).get('/api/proches')
+    .set('Authorization', `Bearer ${tokenA}`)).body.data
+  const invitations = async () => (await request(app).get('/api/proches/invitations')
+    .set('Authorization', `Bearer ${tokenB}`)).body.data
 
-    const reinvit = await request(app).post('/api/proches')
-      .set('Authorization', `Bearer ${tokenA}`).send({ email: citoyenB.email })
-    expect(reinvit.statusCode).toBe(201)
-    expect(reinvit.body.data.statut_invitation).toBe('invite')
+  test('l\'émetteur voit une demande en attente, et la renvoyer ne sollicite plus la personne', async () => {
+    const { id } = (await inviter()).body.data
+    await request(app).patch(`/api/proches/${id}`)
+      .set('Authorization', `Bearer ${tokenB}`).send({ reponse: 'refuse' }).expect(200)
+
+    expect(await reseau()).toEqual([expect.objectContaining({ id, statut_invitation: 'invite', reponse_at: null })])
+    expect((await inviter()).statusCode).toBe(409)
+
+    // Même en retirant la demande avant de la refaire.
+    await request(app).delete(`/api/proches/${id}`).set('Authorization', `Bearer ${tokenA}`).expect(200)
+    expect(await reseau()).toEqual([])
+    const refaite = await inviter()
+    expect(refaite.statusCode).toBe(201)
+    expect(refaite.body.data.statut_invitation).toBe('invite')
+    expect(await invitations()).toEqual([])
   })
 })

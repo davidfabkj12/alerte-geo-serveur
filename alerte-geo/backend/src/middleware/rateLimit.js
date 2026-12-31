@@ -71,4 +71,12 @@ const limiteCodeReseau = limiteur({
   message: 'Trop de demandes depuis ce réseau. Réessayez plus tard.'
 })
 
-module.exports = { limiteCode, limiteCodeReseau, limiteLogin, limiteInscription, limiteAlerte }
+// Demandes à des proches : par compte, pour ne pas solliciter une longue liste de numéros.
+const limiteDemandeProche = limiteur({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  message: 'Trop de demandes envoyées. Réessayez plus tard.',
+  keyGenerator: (req) => `user:${req.user.id}`
+})
+
+module.exports = { limiteCode, limiteCodeReseau, limiteLogin, limiteInscription, limiteAlerte, limiteDemandeProche }

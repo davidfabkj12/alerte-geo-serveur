@@ -37,7 +37,7 @@ function transport({ cle, cleId, equipe, sujets, origine }) {
     return 'bearer ' + jeton.valeur
   }
 
-  async function envoyer({ jeton: telephone, role }, { titre, texte, donnees, duree }) {
+  async function envoyer({ jeton: telephone, role }, { titre, texte, donnees, duree, groupe }) {
     const { statut } = await new Promise((resoudre, rejeter) => {
       const requete = connexion().request({
         ':method': 'POST',
@@ -46,7 +46,8 @@ function transport({ cle, cleId, equipe, sujets, origine }) {
         'apns-topic': sujets[role],
         'apns-push-type': 'alert',
         'apns-priority': '10',
-        'apns-expiration': String(Math.floor(Date.now() / 1000) + duree)
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + duree),
+        ...(groupe && { 'apns-collapse-id': groupe })
       })
       let code = 0
       requete.setTimeout(DELAI_MS, () => {

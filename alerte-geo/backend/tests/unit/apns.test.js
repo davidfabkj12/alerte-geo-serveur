@@ -53,8 +53,10 @@ test('envoi signé, application selon le rôle, désinscription distincte d’un
     // Connexion fermée par Apple : la suivante est rouverte.
     await new Promise(resolve => { sessions[0].on('close', resolve); sessions[0].close() })
     await new Promise(resolve => setTimeout(resolve, 50))
-    expect(await envoyer({ jeton: 'abc', role: 'citoyen' }, message)).toBe(true)
+    expect(await envoyer({ jeton: 'abc', role: 'citoyen' }, { ...message, groupe: 'sos-a1' })).toBe(true)
     expect(sessions).toHaveLength(2)
+    expect(entetes['apns-collapse-id']).toBeUndefined()
+    expect(appels[3][0]['apns-collapse-id']).toBe('sos-a1')
   } finally {
     envoyer.fermer()
     sessions.forEach(s => s.destroy())

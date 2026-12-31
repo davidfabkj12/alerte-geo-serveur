@@ -2,6 +2,7 @@ const express        = require('express')
 const { body, param, query } = require('express-validator')
 const { validate } = require('../middleware/validation')
 const alerteService  = require('../services/alerteService')
+const sosProches     = require('../services/sosProchesService')
 const path           = require('path')
 const { authenticate, authorize } = require('../middleware/auth')
 const { db } = require('../config/database')
@@ -127,7 +128,13 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       LIMIT 20
     `, [req.user.id])
 
+    // Au plus une alerte est en cours : ses proches prévenus voyagent avec elle, pour
+    // que le suivi du SOS ne demande qu'une seule requête sur un réseau lent.
+    const enCours = lignes.find(a => !sosProches.TERMINES.includes(a.statut))
+    const prevenus = enCours ? await sosProches.listerPrevenus(enCours.id) : []
+
     const alertes = lignes.map(a => ({
+      proches:       a === enCours ? prevenus : [],
       id:            a.id,
       type_incident: a.type_incident,
       statut:        a.statut,

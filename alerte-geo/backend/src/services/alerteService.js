@@ -2,6 +2,7 @@ const { db }       = require('../config/database')
 const { publish }  = require('../config/mqtt')
 const { haversine } = require('../utils/haversine')
 const { prevenir } = require('./telephoneService')
+const { prevenirProches, prevenirSuite } = require('./sosProchesService')
 
 // Stratégie de recherche du plus proche secouriste : 'sql' (PostGIS KNN indexé,
 // ~3 ms quel que soit le nombre de secouristes, par défaut) ou 'node' (Haversine
@@ -192,7 +193,7 @@ function publierProposition(alerte, candidat, refusPrecedents = 0) {
     refus_precedents: refusPrecedents,
     timestamp:        new Date().toISOString()
   }, { qos: 1 })
-  prevenir(candidat.utilisateur_id, 'proposition', alerte.id, DELAI_PROPOSITION_S)
+  prevenir(candidat.utilisateur_id, 'proposition', alerte.id, { duree: DELAI_PROPOSITION_S })
 }
 
 /** Enregistre une tentative d'attribution pour [candidat] et la lui publie. */
@@ -537,29 +538,7 @@ async function creerAlerte({
     }
   }
 
-  // Notifier les proches du citoyen (QoS 2)
-  const proches = await db.manyOrNone(`
-    SELECT p.proche_utilisateur_id
-    FROM proches p
-    WHERE p.citoyen_id = $1
-      AND p.statut_invitation = 'accepte'
-  `, [citoyen.id])
-
-  for (const proche of proches) {
-    publish(
-      `proches/alerte/${proche.proche_utilisateur_id}`,
-      {
-        alerte_id:  alerte.id,
-        citoyen_id: citoyen.id,
-        nom:        citoyen.nom,
-        prenom:     citoyen.prenom,
-        latitude:   alerte.latitude,
-        longitude:  alerte.longitude,
-        type:       alerte.type_incident
-      },
-      { qos: 2 }
-    )
-  }
+  await prevenirProches(alerte, citoyen)
 
   // NB : on n'insère plus une ligne `notifications` par secouriste en service à
   // chaque alerte (contenu générique jamais relu, 1,3 M lignes en dev après les
@@ -780,6 +759,9 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
     { qos: 1 }
   )
   prevenir(alerte.citoyen_utilisateur_id, statut, alerteId)
+  if (statut === 'annulee') prevenirSuite(alerteId, 'annule')
+  else if (statut === 'cloture') prevenirSuite(alerteId, 'termine')
+  else if (!alerte.prise_en_charge_at) prevenirSuite(alerteId, 'secouru')
 
   // Secouristes à qui l'alerte était encore proposée : retirer la proposition.
   for (const uid of proposesANotifier) {
@@ -1046,6 +1028,7 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
 
   const payload = { alerte_id: alerteId, statut: 'annulee', timestamp: new Date().toISOString() }
   publish(`notifications/citoyen/${alerte.citoyen_utilisateur_id}`, payload, { qos: 1 })
+  prevenirSuite(alerteId, 'annule')
 
   // Secouriste rattaché (doublon géo) + secouristes à qui l'alerte était proposée.
   const aPrevenir = new Set(proposes)

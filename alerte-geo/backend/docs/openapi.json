@@ -558,7 +558,7 @@
         "tags": [
           "Alertes"
         ],
-        "description": "Inclut le secouriste assigné (même forme que dans les notifications MQTT) et l'indicateur `escaladee` (aucun secouriste disponible pour l'instant).\n\nTout utilisateur connecté.",
+        "description": "Inclut le secouriste assigné (même forme que dans les notifications MQTT) et l'indicateur `escaladee` (aucun secouriste disponible pour l'instant).\n\n`proches` : pour l'alerte en cours, les proches prévenus et leur réponse (`nom`, `vu_at`, `reponse`). Vide pour les autres.\n\nTout utilisateur connecté.",
         "responses": {
           "200": {
             "description": "Alertes du citoyen",
@@ -2600,7 +2600,7 @@
         "tags": [
           "Proches"
         ],
-        "description": "Rôles autorisés : `citoyen`.",
+        "description": "Proches acceptés et demandes sans réponse. Rôles autorisés : `citoyen`.",
         "responses": {
           "200": {
             "description": "Proches",
@@ -2617,8 +2617,7 @@
                         "data": {
                           "type": "array",
                           "items": {
-                            "type": "object",
-                            "additionalProperties": true
+                            "$ref": "#/components/schemas/Proche"
                           }
                         }
                       }
@@ -2641,7 +2640,7 @@
         "tags": [
           "Proches"
         ],
-        "description": "Fournir soit `email`, soit `utilisateur_id`, pas les deux.\n\nRôles autorisés : `citoyen`.",
+        "description": "Fournir un seul de ces champs : `telephone` (avec `surnom`), `email` ou `utilisateur_id`.\n\nPar numéro, la réponse est la même que le numéro ait un compte ou non, et que la personne ait déjà refusé ou non. Sans compte, la demande attend l'inscription de ce numéro. Renvoyer la même demande donne 200 et la demande existante.\n\nUne personne qui a refusé n'est plus sollicitée. Rôles autorisés : `citoyen`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2649,6 +2648,17 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "telephone": {
+                    "type": "string",
+                    "description": "Numéro complet. Sans indicatif, celui de la RDC est ajouté",
+                    "example": "0970000002"
+                  },
+                  "surnom": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "description": "Obligatoire avec `telephone`"
+                  },
                   "email": {
                     "type": "string",
                     "format": "email"
@@ -2663,6 +2673,28 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Demande déjà envoyée à ce numéro",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Proche"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "201": {
             "description": "Invitation envoyée",
             "content": {
@@ -2676,8 +2708,7 @@
                       "type": "object",
                       "properties": {
                         "data": {
-                          "type": "object",
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Proche"
                         }
                       }
                     }
@@ -2685,12 +2716,6 @@
                 }
               }
             }
-          },
-          "404": {
-            "$ref": "#/components/responses/Introuvable"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflit"
           },
           "400": {
             "$ref": "#/components/responses/Invalide"
@@ -2700,6 +2725,15 @@
           },
           "403": {
             "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
           }
         }
       }
@@ -2810,7 +2844,7 @@
         "tags": [
           "Proches"
         ],
-        "description": "Rôles autorisés : `citoyen`.",
+        "description": "L'accord vaut dans les deux sens : chacun reçoit ensuite les SOS de l'autre. Le refus n'est pas révélé à l'émetteur et vaut pour ses demandes suivantes. Répéter la même réponse est sans effet. Rôles autorisés : `citoyen`.",
         "parameters": [
           {
             "name": "id",
@@ -2888,7 +2922,7 @@
         "tags": [
           "Proches"
         ],
-        "description": "Rôles autorisés : `citoyen`.",
+        "description": "Coupe les deux sens : aucun des deux ne reçoit plus les SOS de l'autre, y compris un SOS en cours. Rôles autorisés : `citoyen`.",
         "parameters": [
           {
             "name": "id",
@@ -2927,6 +2961,341 @@
           },
           "403": {
             "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/proches/alertes": {
+      "get": {
+        "summary": "SOS des personnes qui m'ont choisi",
+        "tags": [
+          "Proches"
+        ],
+        "description": "SOS des dernières 24 heures dont ce citoyen a été prévenu, ceux en cours d'abord (20 au plus). La position n'est donnée que pendant le SOS. Rôles autorisés : `citoyen`.",
+        "responses": {
+          "200": {
+            "description": "SOS des proches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SosProche"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/api/proches/alertes/{id}": {
+      "patch": {
+        "summary": "Répondre au SOS d'un proche",
+        "tags": [
+          "Proches"
+        ],
+        "description": "`vu` : le SOS a été ouvert. `viens` ou `secours` : réponse montrée à la victime dans `GET /api/alertes/mes-alertes`, sans notification sur son téléphone. `vu` n'efface pas une réponse. 409 si le SOS est terminé. Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant de l'alerte (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reponse": {
+                    "type": "string",
+                    "enum": [
+                      "vu",
+                      "viens",
+                      "secours"
+                    ]
+                  }
+                },
+                "required": [
+                  "reponse"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Réponse enregistrée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "vu_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "reponse": {
+                              "type": "string",
+                              "enum": [
+                                "viens",
+                                "secours",
+                                null
+                              ],
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          }
+        }
+      }
+    },
+    "/api/proches/{id}/reglages": {
+      "patch": {
+        "summary": "Régler un proche accepté",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Au moins un champ. Le proche n'est pas informé de ces réglages. Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "surnom": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "sauf_agression": {
+                    "type": "boolean",
+                    "description": "Ne pas prévenir ce proche d'un SOS `securite` ou `autre`"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Réglages enregistrés",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Proche"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
+      }
+    },
+    "/api/proches/{id}/essai": {
+      "post": {
+        "summary": "Faire sonner le téléphone d'un proche, pour vérifier",
+        "tags": [
+          "Proches"
+        ],
+        "description": "`essai_recu_at` reste vide jusqu'à la confirmation du téléphone du proche. Un essai de moins d'une minute est réutilisé sans nouvelle sonnerie. Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Essai lancé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "properties": {
+                            "essai_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "essai_recu_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          }
+        }
+      }
+    },
+    "/api/proches/essais/{id}/recu": {
+      "post": {
+        "summary": "Confirmer que ce téléphone a sonné",
+        "tags": [
+          "Proches"
+        ],
+        "description": "Appelé par l'application du proche à la réception du message `essai_confirmer`. Rôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant de l'essai (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Essai confirmé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
           }
         }
       }
@@ -4911,6 +5280,168 @@
           "refus_precedents": {
             "type": "integer",
             "description": "Secouristes déjà sollicités avant (déclinés ou expirés)"
+          }
+        }
+      },
+      "Proche": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proche_utilisateur_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Vide tant qu'une demande par numéro n'est pas acceptée",
+            "nullable": true
+          },
+          "statut_invitation": {
+            "type": "string",
+            "enum": [
+              "invite",
+              "accepte",
+              "revoque"
+            ],
+            "description": "Un refus n'est jamais révélé : la demande reste `invite`"
+          },
+          "nom": {
+            "type": "string",
+            "description": "Demande par numéro sans réponse : le surnom"
+          },
+          "prenom": {
+            "type": "string"
+          },
+          "surnom": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Nom choisi par le citoyen, visible de lui seul",
+            "nullable": true
+          },
+          "email": {
+            "type": "string"
+          },
+          "telephone": {
+            "type": "string",
+            "nullable": true
+          },
+          "sauf_agression": {
+            "type": "boolean",
+            "description": "Ne pas prévenir ce proche d'un SOS `securite` ou `autre`"
+          },
+          "essai_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Dernier essai de sonnerie",
+            "nullable": true
+          },
+          "essai_recu_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Confirmation envoyée par le téléphone du proche",
+            "nullable": true
+          },
+          "partage_position": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reponse_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "SosProche": {
+        "type": "object",
+        "properties": {
+          "alerte_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "prenom": {
+            "type": "string"
+          },
+          "surnom": {
+            "type": "string",
+            "nullable": true
+          },
+          "telephone": {
+            "type": "string"
+          },
+          "type_incident": {
+            "type": "string",
+            "enum": [
+              "medical",
+              "securite",
+              "incendie",
+              "accident",
+              "autre"
+            ]
+          },
+          "statut": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "en_cours",
+              "en_route",
+              "sur_place",
+              "cloture",
+              "annulee"
+            ]
+          },
+          "en_cours": {
+            "type": "boolean"
+          },
+          "ne_pas_appeler": {
+            "type": "boolean",
+            "description": "Agression, ou type inconnu : une sonnerie peut mettre la personne en danger"
+          },
+          "declenchee_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "position": {
+            "type": "object",
+            "description": "Vide dès que le SOS est terminé",
+            "properties": {
+              "latitude": {
+                "type": "number"
+              },
+              "longitude": {
+                "type": "number"
+              },
+              "precision_m": {
+                "type": "number",
+                "nullable": true
+              },
+              "position_at": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            },
+            "nullable": true
+          },
+          "vu_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reponse": {
+            "type": "string",
+            "enum": [
+              "viens",
+              "secours",
+              null
+            ],
+            "nullable": true
           }
         }
       }

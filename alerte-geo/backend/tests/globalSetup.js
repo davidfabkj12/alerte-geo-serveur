@@ -35,6 +35,7 @@ module.exports = async function() {
       DROP TABLE IF EXISTS disparitions          CASCADE;
       DROP TABLE IF EXISTS notifications          CASCADE;
       DROP TABLE IF EXISTS historique_incidents   CASCADE;
+      DROP TABLE IF EXISTS alertes_proches        CASCADE;
       DROP TABLE IF EXISTS proches                CASCADE;
       DROP TABLE IF EXISTS tentatives_attribution CASCADE;
       DROP TABLE IF EXISTS horaires_service       CASCADE;

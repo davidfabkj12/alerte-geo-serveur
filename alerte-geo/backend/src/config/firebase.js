@@ -26,12 +26,18 @@ function transport(projet, authentification, origine = 'https://fcm.googleapis.c
   }
 
   /** Renvoie false si Firebase déclare le téléphone désinscrit. */
-  versVille.versTelephone = async ({ jeton }, { titre, texte, donnees, duree }) => {
+  versVille.versTelephone = async ({ jeton }, { titre, texte, donnees, duree, groupe }) => {
     const { ok, desinscrit } = await poster({
       token: jeton,
-      notification: { title: titre, body: texte },
+      ...(titre && { notification: { title: titre, body: texte } }),
       data: donnees,
-      android: { priority: 'high', ttl: duree + 's', notification: { channel_id: 'alertes' } }
+      android: {
+        priority: 'high', ttl: duree + 's',
+        // collapse_key : téléphone éteint, seule la dernière du groupe est remise.
+        // tag : téléphone allumé, elle remplace la précédente à l'écran.
+        ...(groupe && { collapse_key: groupe }),
+        ...(titre && { notification: { channel_id: 'alertes', ...(groupe && { tag: groupe }) } })
+      }
     })
     if (desinscrit) return false
     if (!ok) throw new Error('Envoi Firebase refusé')
