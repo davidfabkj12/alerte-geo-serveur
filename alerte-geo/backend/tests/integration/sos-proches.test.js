@@ -332,6 +332,47 @@ describe('Pendant un SOS', () => {
   })
 })
 
+describe('Téléphone de la victime', () => {
+  async function suivre(type) {
+    // Un secouriste d'un test précédent, resté au même endroit, recevrait la proposition.
+    await db.none(`UPDATE alertes SET statut = 'annulee' WHERE longitude = $1 AND statut NOT IN ('cloture', 'annulee')`, [LIEU.longitude])
+    await db.none(`UPDATE secouristes SET statut = 'hors_service' WHERE ST_X(position::geometry) = $1`, [LIEU.longitude])
+    const { organisationId } = await creerOrganisationVerifiee()
+    const secouriste = await creerSecouriste({ organisationId, statut: 'en_service', position: { lat: LIEU.latitude, lng: LIEU.longitude } })
+    const sos = await lancerSos(awa, type)
+    await appel(secouriste, 'patch', `/alertes/${sos}/repondre`, { decision: 'accepter' }).expect(200)
+    await appel(secouriste, 'patch', `/alertes/${sos}/statut`, { statut: 'en_cours' }).expect(200)
+    await attendre(() => typesDe(awa).includes('en_cours'))
+    return { sos, prise: recusPar(awa).find(r => r.donnees.type === 'en_cours') }
+  }
+
+  test.each(['securite', 'autre'])('%s : aucun message ne le fait sonner tant que le SOS dure', async (type) => {
+    const { sos, prise } = await suivre(type)
+    expect(prise).toMatchObject({ silencieux: true, donnees: { type: 'en_cours', alerte_id: sos, silencieux: 'oui' } })
+    await demander(didier, awa.telephone).expect(201)
+    await attendre(() => typesDe(awa).includes('invitation'))
+    expect(recusPar(awa).every(r => r.silencieux)).toBe(true)
+
+    // Un SOS oublié ne rend pas le téléphone muet pour toujours.
+    await db.none(`UPDATE alertes SET created_at = NOW() - INTERVAL '7 hours' WHERE id = $1`, [sos])
+    recus = []
+    await demander(await creerCitoyen('Autre'), awa.telephone).expect(201)
+    await attendre(() => recusPar(awa).length)
+    expect(recusPar(awa)[0].silencieux).toBeUndefined()
+  })
+
+  test('urgence médicale : il sonne, et le proche d\'une victime d\'agression aussi', async () => {
+    const { prise } = await suivre('medical')
+    expect(prise.silencieux).toBeUndefined()
+    const paul = await creerCitoyen('Paul')
+    await relier(paul, didier)
+    recus = []
+    await lancerSos(paul, 'securite')
+    await attendre(() => recusPar(didier).length)
+    expect(recusPar(didier)[0].silencieux).toBeUndefined()
+  })
+})
+
 describe('Essai de sonnerie', () => {
   test('confirmé seulement par le téléphone du proche, et réutilisé pendant une minute', async () => {
     const lien = await relier(awa, didier)

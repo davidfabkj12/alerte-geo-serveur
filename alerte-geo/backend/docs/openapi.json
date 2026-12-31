@@ -2740,11 +2740,11 @@
     },
     "/api/proches/recherche": {
       "get": {
-        "summary": "Rechercher un citoyen à inviter",
+        "summary": "Retrouver un citoyen à inviter",
         "tags": [
           "Proches"
         ],
-        "description": "Rôles autorisés : `citoyen`.",
+        "description": "`q` : numéro ou e-mail complet. Un nom, un prénom ou un morceau de contact ne donne aucun résultat. Le contact renvoyé est masqué. Rôles autorisés : `citoyen`.",
         "parameters": [
           {
             "name": "q",
