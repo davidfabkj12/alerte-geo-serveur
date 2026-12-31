@@ -15,7 +15,6 @@ const disparitionRoutes = require('./routes/disparitions')
 const telephoneRoutes = require('./routes/telephones')
 const mqttConfig        = require('./config/mqtt')
 const { db }            = require('./config/database')
-const { authenticate }  = require('./middleware/auth')
 
 const app  = express()
 const PORT = process.env.PORT || 3000
@@ -67,11 +66,11 @@ app.use('/api/villes', villeRoutes)
 app.use('/api/disparitions', disparitionRoutes)
 app.use('/api/telephones', telephoneRoutes)
 
-// GET /api/config/urgence — numéros d'urgence affichés par l'app citoyen quand
-// aucun secouriste n'est disponible. Configurés par le déploiement
+// GET /api/config/urgence — numéros d'urgence affichés par l'app citoyen, dès le
+// premier lancement : appeler ne doit pas exiger un compte. Configurés par le déploiement
 // (NUMEROS_URGENCE = JSON [{"libelle":"…","numero":"…"}]) : aucun numéro n'est
 // codé en dur, ils dépendent de la ville et des partenaires.
-app.get('/api/config/urgence', authenticate, (req, res) => {
+app.get('/api/config/urgence', (req, res) => {
   let numeros = []
   try {
     numeros = JSON.parse(process.env.NUMEROS_URGENCE || '[]')
