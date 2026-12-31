@@ -369,6 +369,7 @@ describe('Téléphone de la victime', () => {
     recus = []
     await lancerSos(paul, 'securite')
     await attendre(() => recusPar(didier).length)
+    expect(recusPar(didier)[0]).toMatchObject({ urgent: true })
     expect(recusPar(didier)[0].silencieux).toBeUndefined()
   })
 })

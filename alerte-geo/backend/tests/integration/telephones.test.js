@@ -102,7 +102,7 @@ describe('Envoi', () => {
     await attendre(() => fcm.mock.calls.length === 1)
     const [telephone, message] = fcm.mock.calls[0]
     expect(telephone).toMatchObject({ jeton: telSec, role: 'secouriste' })
-    expect(message).toMatchObject({ duree: 45, donnees: { type: 'proposition', alerte_id: alerteId } })
+    expect(message).toMatchObject({ duree: 45, urgent: true, donnees: { type: 'proposition', alerte_id: alerteId } })
     expect(JSON.stringify(message)).not.toMatch(/Nomsecret|medical|-4\.4|18\.3/)
 
     await request(app).patch(`/api/alertes/${alerteId}/repondre`).set(auth(sec)).send({ decision: 'accepter' }).expect(200)
@@ -112,6 +112,7 @@ describe('Envoi', () => {
     await attendre(() => apns.mock.calls.length === 3)
     expect(apns.mock.calls.map(([, m]) => m.donnees.type).sort()).toEqual(['en_cours', 'en_route', 'sur_place'])
     expect(apns.mock.calls[0][0]).toMatchObject({ jeton: telCit, role: 'citoyen' })
+    expect(apns.mock.calls.some(([, m]) => m.urgent)).toBe(false)
     expect(fcm).toHaveBeenCalledTimes(1)
   })
 
