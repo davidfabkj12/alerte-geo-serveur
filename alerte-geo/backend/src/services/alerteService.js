@@ -165,21 +165,29 @@ async function trouverAlerteDoublon(latitude, longitude, typeIncident) {
   `, [latitude, longitude, typeIncident, RAYON_DOUBLON_M])
 }
 
-/** Insère la tentative d'attribution (dans la transaction `t` si fournie). */
-function insererProposition(t, alerte, candidat) {
-  return t.none(`
+/** Insère la tentative d'attribution (dans la transaction `t` si fournie) et renvoie son id. */
+async function insererProposition(t, alerte, candidat) {
+  const { id } = await t.one(`
     INSERT INTO tentatives_attribution
       (alerte_id, secouriste_id, distance_metres, latitude, longitude)
     VALUES ($1, $2, $3, $4, $5)
+    RETURNING id
   `, [alerte.id, candidat.id, candidat.distance_metres, candidat.latitude, candidat.longitude])
+  return id
 }
+
+/**
+ * Repère de la notification d'une proposition. Une même alerte peut être reproposée au
+ * même secouriste : la fin de la première ne doit pas effacer la seconde.
+ */
+const repereProposition = (tentativeId) => `proposition-${tentativeId}`
 
 /**
  * Publie la proposition au secouriste sur son topic personnel. [refusPrecedents]
  * est le nombre de secouristes déjà sollicités avant lui pour cette alerte
  * (déclinés ou expirés) : son application indique que la proposition n'est pas neuve.
  */
-function publierProposition(alerte, candidat, refusPrecedents = 0) {
+function publierProposition(alerte, candidat, tentativeId, refusPrecedents = 0) {
   publish(`notifications/secouriste/${candidat.utilisateur_id}`, {
     type:             'nouvelle_alerte',
     alerte_id:        alerte.id,
@@ -193,13 +201,15 @@ function publierProposition(alerte, candidat, refusPrecedents = 0) {
     refus_precedents: refusPrecedents,
     timestamp:        new Date().toISOString()
   }, { qos: 1 })
-  prevenir(candidat.utilisateur_id, 'proposition', alerte.id, { duree: DELAI_PROPOSITION_S })
+  prevenir(candidat.utilisateur_id, 'proposition', alerte.id, {
+    duree: DELAI_PROPOSITION_S, repere: repereProposition(tentativeId)
+  })
 }
 
 /** Enregistre une tentative d'attribution pour [candidat] et la lui publie. */
 async function proposerA(alerte, candidat, refusPrecedents = 0) {
-  await insererProposition(db, alerte, candidat)
-  publierProposition(alerte, candidat, refusPrecedents)
+  const tentativeId = await insererProposition(db, alerte, candidat)
+  publierProposition(alerte, candidat, tentativeId, refusPrecedents)
 }
 
 /**
@@ -264,15 +274,15 @@ async function relancerDispatch(alerte) {
     const candidat = await trouverSecouriste(alerte.latitude, alerte.longitude, alerte.type_incident, excludeIds)
     if (!candidat) return { etat: 'aucun' }
 
-    await insererProposition(t, alerte, candidat)
-    return { etat: 'propose', candidat, refus: excludeIds.length }
+    const tentativeId = await insererProposition(t, alerte, candidat)
+    return { etat: 'propose', candidat, tentativeId, refus: excludeIds.length }
   })
 
   if (resultat.etat === 'aucun') await escalader(alerte)
   if (resultat.etat !== 'propose') return null
 
-  const { candidat, refus } = resultat
-  publierProposition(alerte, candidat, refus)
+  const { candidat, tentativeId, refus } = resultat
+  publierProposition(alerte, candidat, tentativeId, refus)
   // Identifiants seulement : le journal ne contient pas le nom du secouriste.
   console.log(`Alerte ${alerte.id} re-proposée → secouriste ${candidat.id} (${Math.round(candidat.distance_metres)} m, ${refus} refus)`)
   publish(`alertes/nouvelle/${alerte.id}`, {
@@ -331,7 +341,7 @@ async function expirerPropositions() {
       AND t.statut = 'proposee'
       AND t.created_at < NOW() - make_interval(secs => $1)
       AND a.statut = 'en_attente'
-    RETURNING t.alerte_id, s.utilisateur_id AS secouriste_utilisateur_id,
+    RETURNING t.id AS tentative_id, t.alerte_id, s.utilisateur_id AS secouriste_utilisateur_id,
               a.type_incident, a.latitude, a.longitude, a.description,
               a.precision_m, a.position_at
   `, [DELAI_PROPOSITION_S])
@@ -342,6 +352,9 @@ async function expirerPropositions() {
       alerte_id: exp.alerte_id,
       timestamp: new Date().toISOString()
     }, { qos: 1 })
+    prevenir(exp.secouriste_utilisateur_id, 'proposition_expiree', exp.alerte_id, {
+      repere: repereProposition(exp.tentative_id)
+    })
 
     const suivant = await relancerDispatch({
       id:            exp.alerte_id,
@@ -575,22 +588,49 @@ function transitionAutorisee(actuel, cible) {
 }
 
 /**
- * Clôt les propositions encore ouvertes d'une alerte (annulation) et renvoie
- * l'utilisateur_id des secouristes concernés, pour qu'on les prévienne. Le type
+ * Clôt les propositions encore ouvertes d'une alerte (annulation) et les renvoie
+ * avec l'utilisateur_id des secouristes concernés, pour qu'on les prévienne. Le type
  * statut_tentative_enum n'a pas de valeur « annulee » : « expiree » + decided_at
  * suffit à l'audit (la proposition n'a jamais reçu de réponse).
  */
 async function cloreTentativesOuvertes(t, alerteId) {
-  const lignes = await t.manyOrNone(`
+  return t.manyOrNone(`
     UPDATE tentatives_attribution ta
     SET statut = 'expiree', decided_at = NOW()
     FROM secouristes s
     WHERE ta.alerte_id = $1
       AND ta.statut = 'proposee'
       AND s.id = ta.secouriste_id
-    RETURNING s.utilisateur_id
+    RETURNING ta.id AS tentative_id, s.utilisateur_id
   `, [alerteId])
-  return lignes.map(l => l.utilisateur_id)
+}
+
+/**
+ * Ce que doit apprendre le secouriste à qui une alerte annulée était confiée. À lire
+ * après libererSecouristeSiDisponible, dans la même transaction : plusieurs signalements
+ * d'un même incident lui sont confiés ensemble, et les autres restent peut-être actifs.
+ */
+function lireMissionRetiree(t, alerteId, secouristeId) {
+  return t.one(`
+    SELECT
+      EXISTS (
+        SELECT 1 FROM alertes WHERE secouriste_id = $2 AND statut NOT IN ('cloture', 'annulee')
+      ) AS autre_mission,
+      (SELECT id FROM tentatives_attribution
+        WHERE alerte_id = $1 AND secouriste_id = $2 AND statut = 'acceptee'
+        ORDER BY created_at DESC LIMIT 1) AS tentative_id
+  `, [alerteId, secouristeId])
+}
+
+/** Prévient, par Firebase ou Apple, les secouristes concernés par l'annulation d'une alerte. */
+function prevenirAnnulation(alerteId, { proposes, secouristeUserId, missionRetiree }) {
+  for (const { utilisateur_id, tentative_id } of proposes) {
+    prevenir(utilisateur_id, 'proposition_annulee', alerteId, { repere: repereProposition(tentative_id) })
+  }
+  if (!missionRetiree) return
+  const { autre_mission, tentative_id } = missionRetiree
+  prevenir(secouristeUserId, autre_mission ? 'signalement_annule' : 'mission_annulee', alerteId,
+    tentative_id ? { repere: repereProposition(tentative_id) } : {})
 }
 
 // À appeler après avoir terminé l'alerte, dans la même transaction.
@@ -632,7 +672,7 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
     throw err
   }
 
-  const { alerte, alerteMaj, proposesANotifier } = await db.tx(async t => {
+  const { alerte, alerteMaj, proposesANotifier, missionRetiree } = await db.tx(async t => {
     const alerte = await t.oneOrNone(`
       SELECT
         a.id, a.citoyen_id, a.secouriste_id,
@@ -692,6 +732,11 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
     const proposesANotifier = statut === 'annulee'
       ? await cloreTentativesOuvertes(t, alerteId)
       : []
+    // Le secouriste qui annule lui-même n'a rien à apprendre.
+    const missionRetiree = statut === 'annulee' && secouristeId &&
+      alerte.secouriste_utilisateur_id !== utilisateur.id
+      ? await lireMissionRetiree(t, alerteId, secouristeId)
+      : null
 
     // Clôture : historiser dans PostGIS, avec la durée réelle d'intervention.
     if (statut === 'cloture') {
@@ -712,7 +757,7 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
       `, [alerteId, alerte.latitude, alerte.longitude, alerte.type_incident, duree])
     }
 
-    return { alerte, alerteMaj, proposesANotifier }
+    return { alerte, alerteMaj, proposesANotifier, missionRetiree }
   })
 
   if (statut === 'cloture') console.log(`Incident historisé dans PostGIS — alerte ${alerteId}`)
@@ -764,11 +809,14 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
   else if (!alerte.prise_en_charge_at) prevenirSuite(alerteId, 'secouru')
 
   // Secouristes à qui l'alerte était encore proposée : retirer la proposition.
-  for (const uid of proposesANotifier) {
-    publish(`notifications/secouriste/${uid}`,
+  for (const { utilisateur_id } of proposesANotifier) {
+    publish(`notifications/secouriste/${utilisateur_id}`,
       { alerte_id: alerteId, statut: 'annulee', timestamp: new Date().toISOString() },
       { qos: 1 })
   }
+  prevenirAnnulation(alerteId, {
+    proposes: proposesANotifier, secouristeUserId: alerte.secouriste_utilisateur_id, missionRetiree
+  })
 
   return alerteMaj
 }
@@ -983,7 +1031,7 @@ async function getAlerteById(id) {
  * sont prévenus pour retirer la bannière de leur application.
  */
 async function annulerParCitoyen({ alerteId, citoyenUserId }) {
-  const { alerte, alerteMaj, proposes } = await db.tx(async t => {
+  const { alerte, alerteMaj, proposes, missionRetiree } = await db.tx(async t => {
     const alerte = await t.oneOrNone(`
       SELECT
         a.id, a.statut, a.secouriste_id,
@@ -1023,7 +1071,10 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
     // L'acceptation affecte déjà le secouriste avant le passage à en_cours.
     await libererSecouristeSiDisponible(t, alerte.secouriste_id)
     const proposes = await cloreTentativesOuvertes(t, alerteId)
-    return { alerte, alerteMaj, proposes }
+    const missionRetiree = alerte.secouriste_id
+      ? await lireMissionRetiree(t, alerteId, alerte.secouriste_id)
+      : null
+    return { alerte, alerteMaj, proposes, missionRetiree }
   })
 
   const payload = { alerte_id: alerteId, statut: 'annulee', timestamp: new Date().toISOString() }
@@ -1031,11 +1082,14 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
   prevenirSuite(alerteId, 'annule')
 
   // Secouriste rattaché (doublon géo) + secouristes à qui l'alerte était proposée.
-  const aPrevenir = new Set(proposes)
+  const aPrevenir = new Set(proposes.map(p => p.utilisateur_id))
   if (alerte.secouriste_utilisateur_id) aPrevenir.add(alerte.secouriste_utilisateur_id)
   for (const uid of aPrevenir) {
     publish(`notifications/secouriste/${uid}`, payload, { qos: 1 })
   }
+  prevenirAnnulation(alerteId, {
+    proposes, secouristeUserId: alerte.secouriste_utilisateur_id, missionRetiree
+  })
 
   return alerteMaj
 }
