@@ -169,6 +169,13 @@ refuse de tourner s'il existe déjà un administrateur.
 Avant toute mise en service réelle, lisez [l'audit de sécurité](https://github.com/davidfabkj12/alerte-geo-citoyen/blob/master/AUDIT.md)
 et son suivi.
 
+## Données personnelles
+
+- Le secouriste ne voit plus le nom, le numéro ni le lieu exact d'une victime 24 heures après la
+  fin de l'intervention (`utils/victime.js`). L'administrateur les voit encore.
+- Un rapport envoyé ne se réécrit plus une fois l'intervention terminée. Il se complète par des
+  ajouts datés (`rapports_ajouts`).
+
 ## Tests
 
 ```bash
