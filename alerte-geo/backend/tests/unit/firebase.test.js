@@ -32,7 +32,7 @@ test('FCM HTTP v1, sujet de ville, données minimales et erreur distante', async
 
 test('envoi à un téléphone, désinscription distincte d’une panne', async () => {
   const appels = []
-  const reponses = [[200, '{}'], [404, '{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}'], [404, '{}'], [503, '{}']]
+  const reponses = [[200, '{}'], [404, '{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}'], [404, '{}'], [503, '{}'], [200, '{}'], [200, '{}']]
   const serveur = http.createServer(async (req, res) => {
     let corps = ''
     for await (const bloc of req) corps += bloc
@@ -54,6 +54,15 @@ test('envoi à un téléphone, désinscription distincte d’une panne', async (
     expect(await envoyer()).toBe(false)
     await expect(envoyer()).rejects.toThrow(/refusé/)
     await expect(envoyer()).rejects.toThrow(/refusé/)
+
+    // Même groupe : la dernière remplace la précédente, téléphone éteint ou allumé.
+    await versTelephone({ jeton: 'tel' }, { titre: 'T', texte: 'X', donnees, duree: 45, groupe: 'sos-a1' })
+    expect(appels[4].message.android).toEqual({
+      priority: 'high', ttl: '45s', collapse_key: 'sos-a1', notification: { channel_id: 'alertes', tag: 'sos-a1' }
+    })
+    // Sans titre : rien à afficher, l'application est seulement réveillée.
+    await versTelephone({ jeton: 'tel' }, { donnees, duree: 45 })
+    expect(appels[5]).toEqual({ message: { token: 'tel', data: donnees, android: { priority: 'high', ttl: '45s' } } })
   } finally {
     serveur.closeAllConnections()
     await new Promise(resolve => serveur.close(resolve))
