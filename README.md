@@ -82,6 +82,7 @@ MQTT sur WebSocket chiffré.
 | `alerte-geo/backend/` | API REST (Node.js, Express), attribution du secouriste le plus proche (PostGIS), notifications MQTT, analyse spatiale des incidents |
 | `admin-web/` | espace administrateur : comptes, alertes, carte de chaleur, zones à risque |
 | `organisation-web/` | espace des organisations de secours (hôpitaux, protection civile) |
+| `suppression-web/` | page publique de suppression d'un compte citoyen, sans l'application (demandée par Google Play) |
 | `docker/` | configuration de Mosquitto, PostgreSQL, Caddy et des sauvegardes |
 | `load-tests/` | tests de charge (k6) |
 | `tests-terrain/` | banc de mesure sur deux téléphones (latence, coupures, NetEm) |
@@ -114,9 +115,9 @@ Le script crée `admin@alerte.cd`, `hopital@alerte.cd` (organisation), `citoyen@
 refuse de tourner, car `.env.example` met `NODE_ENV=production`. Ne le lancez jamais sur un
 serveur accessible depuis Internet.
 
-Les espaces web sont de simples pages : ouvrez `admin-web/index.html` ou
-`organisation-web/index.html` dans le navigateur. Si `BACKEND_PORT` n'est pas 3000, ajoutez
-le port à l'adresse, par exemple `index.html?port=3005`.
+Les espaces web sont de simples pages : ouvrez `admin-web/index.html`,
+`organisation-web/index.html` ou `suppression-web/index.html` dans le navigateur. Si
+`BACKEND_PORT` n'est pas 3000, ajoutez le port à l'adresse, par exemple `index.html?port=3005`.
 
 ## Mettre en production
 

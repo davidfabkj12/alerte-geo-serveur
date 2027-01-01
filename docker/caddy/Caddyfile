@@ -5,6 +5,8 @@
 #   wss://DOMAINE/mqtt              MQTT sur WebSocket chiffré (apps mobiles)
 #   https://DOMAINE/admin/          espace administrateur
 #   https://DOMAINE/organisation/   portail des organisations
+#   https://DOMAINE/supprimer-mon-compte/   suppression d'un compte sans l'appli
+#                                   (adresse donnée à Google Play : ne pas la changer)
 {
 	email {$ACME_EMAIL}
 }
@@ -45,6 +47,14 @@
 	redir /organisation /organisation/
 	handle_path /organisation/* {
 		root * /srv/organisation
+		file_server
+	}
+
+	redir /supprimer-mon-compte /supprimer-mon-compte/
+	handle_path /supprimer-mon-compte/* {
+		# Un mot de passe s'y écrit : la page ne parle qu'à cette API et ne s'ouvre pas dans une autre.
+		header Content-Security-Policy "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		root * /srv/suppression
 		file_server
 	}
 
