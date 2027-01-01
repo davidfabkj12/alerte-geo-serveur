@@ -125,7 +125,7 @@ async function supprimerCompte(utilisateurId, password) {
     courriel.envoyer({
       to: compte.email,
       subject: 'Votre compte a été supprimé',
-      text: 'Votre compte Lushisûre vient d\'être supprimé, comme demandé dans l\'application.'
+      text: 'Votre compte Lushisûre vient d\'être supprimé, comme demandé.'
     })
   }
 }

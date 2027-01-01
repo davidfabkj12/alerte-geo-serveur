@@ -42,3 +42,13 @@ Les styles et les fonctions communs aux deux portails sont dans `portails/lushis
 2. Dans son portail, ouvrir « Disparitions », activer les alertes et autoriser les notifications si disponibles. Garder la page ouverte. Déclarer via l’API une fiche fictive adulte et une mineure dans cette ville. Vérifier le compteur au prochain passage de la veille (20 secondes), les filtres, les statuts et l’absence de données personnelles dans la notification.
 3. Examiner une fiche au clavier. Vérifier que le portrait est disponible, que la validation exige une confirmation et que le refus ou le retrait exige un motif. Valider la fiche adulte, vérifier le nouvel état côté admin, puis prolonger et clôturer. Examiner la fiche mineure et retirer sa diffusion.
 4. Ouvrir une autre fiche. Révoquer l’accès depuis l’administration. Actualiser dans le portail organisation. Le détail et la liste doivent disparaître. Réessayer après réhabilitation et après une coupure réseau. Contrôler à 390 px et au clavier.
+
+## Page de suppression d'un compte
+
+Ouvrir `suppression-web/index.html` avec un compte citoyen fictif. En production, l'adresse est `https://DOMAINE/supprimer-mon-compte/`.
+
+1. Se tromper de mot de passe, puis essayer un compte secouriste. Chaque refus s'explique sous les champs et rien n'est supprimé.
+2. Se connecter avec le compte citoyen. Vérifier le nom affiché, puis choisir « Garder mon compte ». Le compte doit encore ouvrir l'application et le champ du mot de passe doit être vide.
+3. Lancer un SOS fictif depuis l'application, puis demander la suppression : elle est refusée jusqu'à la fin de l'intervention.
+4. Couper le réseau, confirmer la suppression, puis rétablir le réseau. La page dit que rien n'est confirmé, redemande seule, puis annonce la suppression.
+5. Passer par « Mot de passe oublié » avec un autre compte fictif, à 320 pixels de large et au clavier.

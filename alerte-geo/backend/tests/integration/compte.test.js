@@ -156,6 +156,8 @@ describe('Supprimer son compte', () => {
     ]) expect(await db.any(requete, [c.id])).toEqual([])
     expect(await db.any('SELECT 1 FROM alertes_proches WHERE alerte_id = $1', [alerteId])).toEqual([])
     expect(boite.map(m => m.to)).toEqual([c.email])
+    // Demande faite dans l'application ou sur la page web : le message ne dit pas où.
+    expect(boite[0].text).toMatch(/comme demandé\.$/)
 
     // Le secouriste et l'administrateur lisent encore l'intervention, sans nom.
     const historique = await appel('get', '/secouristes/mon-historique', sec.token).expect(200)

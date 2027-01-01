@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supprimer votre compte Lushisûre</title>
+<meta name="description" content="Supprimer votre compte Lushisûre et vos données, sans avoir l’appli.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%239cf1d7'/%3E%3Cpath d='M5 18h7l4-10 5 20 4-10h6' fill='none' stroke='%23102c3f' stroke-width='3'/%3E%3C/svg%3E">
+<!-- Page seule, sans autre fichier à charger : elle doit s'ouvrir en 2G et sur un vieux téléphone. -->
+<style>
+:root { --nuit: #102c3f; --menthe: #9cf1d7; --rouge: #ba2031; --jaune: #f6c21c; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: 17px/1.45 Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--nuit); background: #fff; overflow-wrap: break-word; }
+h1, h2, .fort { font-family: sans-serif-condensed, 'Roboto Condensed', 'HelveticaNeue-CondensedBold', 'Arial Narrow', sans-serif; font-weight: 700; }
+h1 { font-size: 40px; font-size: clamp(36px, 10vw, 54px); line-height: 1.06; margin: 18px 0 14px; outline: 0; }
+h2 { font-size: 25px; line-height: 1.2; margin-bottom: 4px; }
+[hidden] { display: none !important; }
+.marque { font-weight: 700; }
+.bloc { padding: 18px 20px 28px; }
+.bloc > * { max-width: 560px; }
+.sombre { background: var(--nuit); color: #fff; }
+.vue { min-height: 100vh; }
+.partie { padding: 16px 0; }
+.partie + .partie { border-top: 3px solid var(--nuit); }
+.partie p + p { margin-top: 8px; }
+label { display: block; margin: 18px 0 6px; font-weight: 700; }
+.champ { position: relative; }
+input { width: 100%; height: 54px; padding: 0 14px; font: inherit; color: var(--nuit); background: #fff; border: 2px solid #fff; border-radius: 0; }
+.champ input { padding-right: 92px; }
+.voir { position: absolute; right: 0; top: 0; height: 54px; padding: 0 14px; color: var(--nuit); text-decoration: underline; }
+button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; cursor: pointer; text-align: left; }
+.fort { display: block; width: 100%; min-height: 76px; margin-top: 24px; padding: 12px 18px; font-size: 27px; line-height: 1.15; color: var(--nuit); background: #fff; }
+.fort small { display: block; margin-top: 3px; font: 400 16px/1.35 Roboto, system-ui, sans-serif; }
+.fort[data-attente] { background: var(--menthe); }
+.fort:disabled { opacity: .75; cursor: default; }
+.trait { background: none; color: #fff; border: 2px solid #fff; margin-top: 12px; min-height: 64px; }
+.lien { display: inline-block; min-height: 48px; margin-top: 10px; padding: 11px 20px 11px 0; text-decoration: underline; }
+.etat { margin-top: 18px; padding: 12px 14px; font-weight: 700; background: var(--rouge); color: #fff; }
+.etat.coupure { background: var(--jaune); color: var(--nuit); }
+.etat:empty { display: none; }
+:focus-visible { outline: 3px solid var(--jaune); outline-offset: 3px; }
+h1:focus-visible { outline: 0; }
+@media (min-width: 860px) {
+  #demande { display: grid; grid-template-columns: 1fr 1fr; }
+  .bloc { padding: 40px 56px; }
+}
+</style>
+</head>
+<body>
+
+<main>
+<section id="demande" class="vue">
+  <div class="bloc">
+    <p class="marque">Lushisûre</p>
+    <h1 tabindex="-1">Supprimer votre compte</h1>
+    <p>Écrivez l’e-mail et le mot de passe de l’appli, puis confirmez. La suppression est immédiate.</p>
+    <div class="partie" style="margin-top:12px">
+      <h2>Disparaît tout de suite</h2>
+      <p>Votre nom, votre numéro, votre e-mail et vos proches. Le lieu exact et la description de vos SOS. Vos signalements de disparition, avec leurs photos.</p>
+    </div>
+    <div class="partie">
+      <h2>Reste, sans votre nom</h2>
+      <p>Le type, l’heure et la zone de vos SOS, à 1&nbsp;km près. Les rapports des secouristes restent à leur organisation.</p>
+      <p>Les copies de sauvegarde gardent encore vos données une quinzaine de jours, puis elles sont effacées.</p>
+    </div>
+  </div>
+  <form class="bloc sombre" id="f-demande" novalidate>
+    <h2>Votre compte</h2>
+    <label for="email">E-mail</label>
+    <input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="e-demande">
+    <label for="passe">Mot de passe</label>
+    <div class="champ"><input id="passe" type="password" autocomplete="current-password" aria-describedby="e-demande"><button type="button" class="voir" data-champ="passe">Voir</button></div>
+    <p class="etat" id="e-demande" role="alert"></p>
+    <noscript><p class="etat">Votre navigateur bloque cette page (JavaScript). Dans l’appli, ouvrez Menu, Mon compte, puis Supprimer mon compte.</p></noscript>
+    <button class="fort" data-attente="Vérification en cours">Continuer</button>
+    <button type="button" class="lien" id="vers-oubli">Mot de passe oublié</button>
+  </form>
+</section>
+
+<section id="oubli" class="vue sombre" hidden>
+  <form class="bloc" id="f-oubli" novalidate>
+    <p class="marque">Lushisûre</p>
+    <h1 tabindex="-1">Recevez un code par e-mail</h1>
+    <p>Il sert à choisir un nouveau mot de passe, puis à supprimer le compte.</p>
+    <label for="email-oubli">E-mail du compte</label>
+    <input id="email-oubli" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="e-oubli">
+    <p class="etat" id="e-oubli" role="alert"></p>
+    <button class="fort" data-attente="Demande en cours">Recevoir un code</button>
+    <button type="button" class="lien retour">Retour</button>
+  </form>
+</section>
+
+<section id="code" class="vue sombre" hidden>
+  <form class="bloc" id="f-code" novalidate>
+    <p class="marque">Lushisûre</p>
+    <h1 tabindex="-1">Écrivez le code reçu</h1>
+    <p>Si un compte existe avec cette adresse, un code de 6 chiffres arrive par e-mail. Regardez aussi dans les courriers indésirables.</p>
+    <label for="chiffres">Code</label>
+    <input id="chiffres" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="e-code">
+    <label for="neuf">Nouveau mot de passe, 8 caractères au moins</label>
+    <div class="champ"><input id="neuf" type="password" autocomplete="new-password" aria-describedby="e-code"><button type="button" class="voir" data-champ="neuf">Voir</button></div>
+    <p class="etat" id="e-code" role="alert"></p>
+    <button class="fort" data-attente="Vérification en cours">Continuer</button>
+    <button type="button" class="lien" id="autre-code">Demander un autre code</button>
+  </form>
+</section>
+
+<section id="confirmer" class="vue sombre" hidden>
+  <div class="bloc">
+    <p class="marque">Lushisûre</p>
+    <h1 tabindex="-1" id="question"></h1>
+    <p>L’appli ne pourra plus envoyer de SOS avec ce compte. Vos proches ne recevront plus vos SOS, et vous ne recevrez plus les leurs.</p>
+    <p class="etat" id="e-confirmer" role="alert"></p>
+    <button class="fort" id="supprimer">Supprimer mon compte<small>Impossible de revenir en arrière</small></button>
+    <button class="fort trait retour">Garder mon compte</button>
+  </div>
+</section>
+
+<section id="attente" class="vue" hidden>
+  <div class="bloc" role="status">
+    <p class="marque">Lushisûre</p>
+    <h1 tabindex="-1" id="attente-titre"></h1>
+    <p id="attente-suite"></p>
+  </div>
+</section>
+
+<section id="fin" class="vue" hidden>
+  <div class="bloc">
+    <p class="marque">Lushisûre</p>
+    <h1 tabindex="-1">Votre compte est supprimé</h1>
+    <p>Vous pouvez désinstaller l’appli. Elle n’enverra plus de SOS avec ce compte&nbsp;: en cas d’urgence, appelez directement les secours.</p>
+  </div>
+</section>
+</main>
+
+<script>
+// Ouverte comme fichier local (dev) : port 3000, ou ?port=... si BACKEND_PORT diffère.
+const API = location.protocol === 'file:'
+  ? 'http://localhost:' + (new URLSearchParams(location.search).get('port') || 3000) + '/api'
+  : '/api'
+const $ = id => document.getElementById(id)
+const COUPURE = 'Réseau coupé. Gardez cette page ouverte, la demande repart toute seule.'
+
+// Jeton et mot de passe restent en mémoire : rien n'est écrit dans le navigateur.
+let compte = null, vue = 'demande', affichee = 0, tour = 0
+
+function dire(texte, coupure) {
+  const e = $('e-' + vue)
+  if (!e || e.textContent === texte) return
+  e.className = coupure ? 'etat coupure' : 'etat'
+  e.textContent = texte
+}
+
+// Abandonne la demande en cours : sa réponse ne changera plus l'écran.
+function arreter() {
+  tour++
+  document.querySelectorAll('[data-attente]').forEach(b => {
+    b.disabled = false
+    if (b.dataset.libelle) b.textContent = b.dataset.libelle
+  })
+}
+
+function montrer(nom, champ) {
+  arreter()
+  if (vue === 'demande' && nom !== 'demande') history.pushState(null, '')
+  $(vue).hidden = true
+  vue = nom
+  $(vue).hidden = false
+  affichee = Date.now()
+  dire('')
+  scrollTo(0, 0)
+  ;(champ ? $(champ) : $(vue).querySelector('h1')).focus()
+}
+
+function oublierCompte() {
+  compte = null
+  $('passe').value = $('neuf').value = $('chiffres').value = ''
+}
+
+// Un essai. Un refus du serveur porte son code HTTP, tout le reste compte comme une coupure.
+async function essayer(chemin, corps, jeton) {
+  let minuterie
+  const trop = new Promise((_, non) => { minuterie = setTimeout(() => non(Error('délai')), 30000) })
+  const demande = async () => {
+    const r = await fetch(API + chemin, {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, jeton && { Authorization: 'Bearer ' + jeton }),
+      body: JSON.stringify(corps)
+    })
+    const j = await r.json()
+    if (r.ok && j.success) return j.data
+    throw Object.assign(Error(j.errors ? j.errors[0].message : j.message || 'Demande refusée.'), r.status < 500 && { code: r.status })
+  }
+  try { return await Promise.race([demande(), trop]) }
+  finally { clearTimeout(minuterie) }
+}
+
+// Attend, ou repart dès que le téléphone retrouve le réseau.
+const patienter = ms => new Promise(suite => {
+  const fin = () => { clearTimeout(m); removeEventListener('online', fin); suite() }
+  const m = setTimeout(fin, ms)
+  addEventListener('online', fin)
+})
+
+// Redemande jusqu'à une réponse du serveur. Ne rend jamais la main si la personne a changé d'écran.
+async function insister(chemin, corps, coupee, jeton) {
+  const moi = tour
+  const jamais = new Promise(() => {})
+  for (let essai = 1; ; essai++) {
+    try {
+      const data = await essayer(chemin, corps, jeton)
+      return moi === tour ? data : jamais
+    } catch (e) {
+      if (moi !== tour) return jamais
+      if (e.code) throw Object.assign(e, { apresCoupure: essai > 1 })
+      coupee()
+      await patienter(Math.min(essai * 3000, 15000))
+      if (moi !== tour) return jamais
+    }
+  }
+}
+
+// Envoie un formulaire : bouton occupé, refus affiché sous les champs.
+function formulaire(nom, manque, envoyer) {
+  const f = $('f-' + nom), bouton = f.querySelector('[data-attente]')
+  f.addEventListener('input', () => { arreter(); dire('') })
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault()
+    if (bouton.disabled) return
+    const m = manque()
+    if (m) { dire(m[1]); $(m[0]).focus(); return }
+    arreter(); dire('')
+    bouton.dataset.libelle = bouton.dataset.libelle || bouton.textContent
+    bouton.textContent = bouton.dataset.attente
+    bouton.disabled = true
+    try { await envoyer(() => dire(COUPURE, true)) }
+    catch (e) { arreter(); dire(e.message) }
+  })
+}
+
+const sansEmail = id => !/^\S+@\S+\.\S+$/.test($(id).value.trim()) && [id, 'Écrivez l’e-mail de votre compte.']
+
+async function connecter(email, password, coupee) {
+  const { user, token } = await insister('/auth/login', { email, password }, coupee)
+  if (user.role === 'secouriste') throw Error('Votre compte secouriste est géré par votre organisation. Demandez-lui de le supprimer.')
+  if (user.role !== 'citoyen') throw Error('Cette page supprime seulement les comptes de l’appli Lushisûre des habitants.')
+  compte = { token, password }
+  $('question').textContent = 'Supprimer le compte de ' + user.prenom + ' ' + user.nom + '\u00a0?'
+  montrer('confirmer')
+}
+
+formulaire('demande',
+  () => sansEmail('email') || !$('passe').value && ['passe', 'Écrivez votre mot de passe.'],
+  coupee => connecter($('email').value.trim(), $('passe').value, coupee))
+
+formulaire('oubli', () => sansEmail('email-oubli'), async coupee => {
+  await insister('/auth/mot-de-passe/code', { email: $('email-oubli').value.trim() }, coupee)
+  montrer('code', 'chiffres')
+})
+
+formulaire('code',
+  () => !/^\d{6}$/.test($('chiffres').value.trim()) && ['chiffres', 'Écrivez les 6 chiffres du code.'] ||
+    $('neuf').value.length < 8 && ['neuf', 'Choisissez au moins 8 caractères.'],
+  async coupee => {
+    const email = $('email-oubli').value.trim(), password = $('neuf').value
+    let refus
+    try { await insister('/auth/mot-de-passe', { email, code: $('chiffres').value.trim(), password }, coupee) }
+    catch (e) {
+      // Réponse perdue, puis code déjà utilisé : la connexion dira si le mot de passe a changé.
+      if (!e.apresCoupure) throw e
+      refus = e
+    }
+    try { await connecter(email, password, coupee) }
+    catch (e) { throw refus && e.code === 401 ? refus : e }
+  })
+
+$('supprimer').addEventListener('click', async () => {
+  // Un second appui sur « Continuer » ne doit pas tomber ici.
+  if (Date.now() - affichee < 800) return
+  const { token, password } = compte
+  montrer('attente')
+  const ecrire = (titre, suite) => { $('attente-titre').textContent = titre; $('attente-suite').textContent = suite }
+  ecrire('Suppression en cours', 'Quelques secondes si le réseau est lent.')
+  try {
+    await insister('/auth/suppression', { password }, () => ecrire('Suppression pas confirmée',
+      'Réseau coupé. Votre compte est peut-être déjà supprimé. Gardez cette page ouverte, elle redemande toute seule.'), token)
+  } catch (e) {
+    // Une demande précédente était arrivée, sa réponse s'est perdue.
+    if (e.code !== 401 || e.message !== 'Compte introuvable') {
+      const reprendre = e.code === 401 || e.code === 403
+      if (reprendre) { oublierCompte(); montrer('demande', 'passe') } else montrer('confirmer')
+      dire(reprendre ? 'Votre compte n’est pas supprimé. Écrivez de nouveau votre mot de passe.' : e.message)
+      return
+    }
+  }
+  oublierCompte()
+  montrer('fin')
+})
+
+$('vers-oubli').addEventListener('click', () => {
+  $('email-oubli').value = $('email').value.trim()
+  montrer('oubli', 'email-oubli')
+})
+$('autre-code').addEventListener('click', () => { $('chiffres').value = ''; montrer('oubli', 'email-oubli') })
+document.querySelectorAll('.retour').forEach(b => b.addEventListener('click', () => history.back()))
+document.querySelectorAll('.voir').forEach(b => b.addEventListener('click', () => {
+  const champ = $(b.dataset.champ), cache = champ.type === 'text'
+  champ.type = cache ? 'password' : 'text'
+  b.textContent = cache ? 'Voir' : 'Cacher'
+}))
+addEventListener('popstate', () => {
+  // Une suppression envoyée ne s'annule pas en revenant en arrière.
+  if (vue === 'attente') { history.pushState(null, ''); return }
+  oublierCompte()
+  montrer('demande')
+})
+</script>
+</body>
+</html>
