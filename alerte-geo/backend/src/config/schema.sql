@@ -142,7 +142,9 @@ CREATE TABLE alertes (
   -- Heure de l'annulation, SOS retiré de sa liste par le citoyen, poids du PDF (migration 021).
   annulee_at        TIMESTAMPTZ,
   masquee_at        TIMESTAMPTZ,
-  rapport_octets    INTEGER
+  rapport_octets    INTEGER,
+  -- Organisation intervenue, écrite quand le compte de son secouriste est supprimé (migration 022).
+  organisation_id   UUID         REFERENCES organisations(id)
 );
 CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
 
