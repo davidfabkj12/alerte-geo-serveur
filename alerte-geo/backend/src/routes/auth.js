@@ -4,7 +4,8 @@ const { validate } = require('../middleware/validation')
 const authService = require('../services/authService')
 const { authenticate, authorize } = require('../middleware/auth')
 const codeEmailService = require('../services/codeEmailService')
-const { limiteLogin, limiteInscription, limiteCode, limiteCodeReseau } = require('../middleware/rateLimit')
+const compteService = require('../services/compteService')
+const { limiteCompte, limiteLogin, limiteInscription, limiteCode, limiteCodeReseau } = require('../middleware/rateLimit')
 const { identifiantsMqtt } = require('../services/mqttIdentifiants')
 
 const router = express.Router()
@@ -146,5 +147,54 @@ router.get('/me', authenticate, async (req, res, next) => {
     next(err)
   }
 })
+
+const passwordRule = body('password').isString().notEmpty().withMessage('Mot de passe requis')
+
+// PATCH /api/auth/me — corriger son nom ou son numéro. Un secouriste passe par son organisation.
+router.patch('/me', authenticate, authorize('citoyen'), limiteCompte,
+  [
+    body('nom').optional().isString().trim().isLength({ min: 1, max: 100 }).withMessage('Nom invalide'),
+    body('prenom').optional().isString().trim().isLength({ min: 1, max: 100 }).withMessage('Prénom invalide'),
+    body('telephone').optional().isString().trim().matches(/^\+?[0-9]{9,15}$/).withMessage('Numéro de téléphone invalide'),
+    body().custom(corps => ['nom', 'prenom', 'telephone'].some(champ => corps?.[champ] !== undefined))
+      .withMessage('Rien à modifier')
+  ],
+  validate,
+  async (req, res, next) => {
+    try {
+      const { nom, prenom, telephone } = req.body
+      const data = await compteService.modifierProfil(req.user.id, { nom, prenom, telephone })
+      res.json({ success: true, message: 'Compte modifié', data })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// PATCH /api/auth/email — changer d'adresse, avec son mot de passe
+router.patch('/email', authenticate, authorize('citoyen'), limiteCompte, [emailRule, passwordRule], validate,
+  async (req, res, next) => {
+    try {
+      const { email, password } = req.body
+      const data = await compteService.changerEmail(req.user.id, { email, password })
+      res.json({ success: true, message: 'Adresse changée', data })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// POST /api/auth/suppression — supprimer son compte, avec son mot de passe. Une demande
+// renvoyée après une réponse perdue reçoit 401 : le compte n'existe plus.
+router.post('/suppression', authenticate, authorize('citoyen'), limiteCompte, [passwordRule], validate,
+  async (req, res, next) => {
+    try {
+      await compteService.supprimerCompte(req.user.id, req.body.password)
+      res.json({ success: true, message: 'Compte supprimé', data: null })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
 
 module.exports = router

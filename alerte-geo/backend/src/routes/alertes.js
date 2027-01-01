@@ -1,8 +1,10 @@
 const express        = require('express')
-const { body, param, query } = require('express-validator')
+const { body, param, query, validationResult } = require('express-validator')
 const { validate } = require('../middleware/validation')
 const alerteService  = require('../services/alerteService')
 const sosProches     = require('../services/sosProchesService')
+const rapportService = require('../services/rapportService')
+const { vueParSecouriste } = require('../utils/victime')
 const path           = require('path')
 const { authenticate, authorize } = require('../middleware/auth')
 const { db } = require('../config/database')
@@ -55,6 +57,11 @@ const statutRules = [
   body('statut')
     .isIn(['en_cours', 'en_route', 'sur_place', 'cloture', 'annulee'])
     .withMessage('Statut invalide')
+]
+
+const paginationRules = [
+  query('limite').optional().isInt({ min: 1, max: 100 }).withMessage('limite : entre 1 et 100'),
+  query('offset').optional().isInt({ min: 0, max: 100000 }).withMessage('offset invalide')
 ]
 
 // POST /api/alertes — créer une alerte (citoyen uniquement)
@@ -116,8 +123,10 @@ router.get(
   }
 )
 
-router.get('/mes-alertes', authenticate, async (req, res, next) => {
+// Les SOS retirés de la liste par le citoyen n'y reviennent pas. `offset` : les plus anciens.
+router.get('/mes-alertes', authenticate, paginationRules, validate, async (req, res, next) => {
   try {
+    const { limite = 20, offset = 0 } = req.query
     // citoyen_id référence citoyens.id, pas utilisateurs.id :
     // on relie donc via la table citoyens à partir de l'utilisateur connecté.
     // On joint le secouriste assigné (s'il y en a un) pour permettre à l'app citoyen
@@ -127,6 +136,7 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       SELECT
         a.id, a.type_incident, a.statut, a.latitude, a.longitude,
         a.description, a.created_at, a.secouriste_id, a.escaladee_at,
+        a.prise_en_charge_at, a.cloture_at, a.annulee_at,
         su.id        AS sec_utilisateur_id,
         su.nom       AS sec_nom,
         su.prenom    AS sec_prenom,
@@ -139,10 +149,10 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       LEFT JOIN secouristes s    ON s.id = a.secouriste_id
       LEFT JOIN utilisateurs su  ON su.id = s.utilisateur_id
       LEFT JOIN organisations so ON so.id = s.organisation_id
-      WHERE c.utilisateur_id = $1
-      ORDER BY a.created_at DESC
-      LIMIT 20
-    `, [req.user.id])
+      WHERE c.utilisateur_id = $1 AND a.masquee_at IS NULL
+      ORDER BY a.created_at DESC, a.id
+      LIMIT $2 OFFSET $3
+    `, [req.user.id, Number(limite), Number(offset)])
 
     // Au plus une alerte est en cours : ses proches prévenus voyagent avec elle, pour
     // que le suivi du SOS ne demande qu'une seule requête sur un réseau lent.
@@ -158,6 +168,9 @@ router.get('/mes-alertes', authenticate, async (req, res, next) => {
       longitude:     a.longitude,
       description:   a.description,
       created_at:    a.created_at,
+      prise_en_charge_at: a.prise_en_charge_at,
+      cloture_at:    a.cloture_at,
+      annulee_at:    a.annulee_at,
       // Aucun secouriste disponible pour l'instant : l'app réaffiche le message
       // et les numéros d'urgence après un redémarrage.
       escaladee:     !!a.escaladee_at && a.statut === 'en_attente' && !a.secouriste_id,
@@ -187,7 +200,7 @@ router.get(
         return res.status(404).json({ success: false, message: 'Alerte introuvable' })
       }
       const alerte = await alerteService.getAlerteById(req.params.id)
-      res.json({ success: true, data: alerte })
+      res.json({ success: true, data: req.user.role === 'secouriste' ? vueParSecouriste(alerte) : alerte })
     } catch (err) {
       next(err)
     }
@@ -264,6 +277,23 @@ router.patch(
   }
 )
 
+// PATCH /api/alertes/:id/masquer — le citoyen retire un SOS terminé de sa liste
+router.patch(
+  '/:id/masquer',
+  authenticate,
+  authorize('citoyen'),
+  [param('id').isUUID().withMessage('ID alerte invalide')],
+  validate,
+  async (req, res, next) => {
+    try {
+      await alerteService.masquerPourCitoyen({ alerteId: req.params.id, citoyenUserId: req.user.id })
+      res.json({ success: true, message: 'SOS retiré de votre liste', data: null })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
 // Vérifie que l'alerte existe et est bien assignée au secouriste connecté
 // (l'admin passe sans contrôle d'assignation). Renvoie l'id de l'alerte ou null.
 async function alerteDuSecouriste(alerteId, req) {
@@ -298,7 +328,40 @@ async function exigerAlerteAssignee(req, res, next) {
   }
 }
 
-// POST /api/alertes/:id/rapport — déposer le rapport d'intervention (texte et/ou PDF)
+// Reçoit le PDF joint. La route n'écrit rien d'autre : le service garde ou efface le fichier.
+function recevoirRapport(req, res, next) {
+  uploadRapport.single('fichier')(req, res, (err) => {
+    if (err) return res.status(err.status || 400).json({ success: false, message: err.message })
+    next()
+  })
+}
+
+const texteRapportRule = body('texte').optional().isString().isLength({ max: 5000 })
+  .withMessage('Rapport trop long (max 5000 caractères)')
+
+// Après multer, un refus de validation laisserait le PDF sur le disque : le service l'efface.
+const depotRapport = (enregistrer, message, regles) => async (req, res, next) => {
+  try {
+    await Promise.all(regles.map(r => r.run(req)))
+    if (!validationResult(req).isEmpty()) {
+      await rapportService.effacer(req.file)
+      return validate(req, res, next)
+    }
+    const texte = (req.body.texte || '').trim()
+    if (!texte && !req.file) {
+      return res.status(400).json({ success: false, message: 'Rapport vide : texte ou PDF requis' })
+    }
+    const data = await enregistrer({
+      alerteId: req.alerteId, auteurId: req.user.id, texte, fichier: req.file, cle: req.body.cle
+    })
+    res.json({ success: true, message, data })
+  } catch (err) {
+    next(err)
+  }
+}
+
+// POST /api/alertes/:id/rapport — déposer le rapport d'intervention (texte et/ou PDF).
+// Intervention terminée : ce qui a été envoyé ne change plus, le reste devient un ajout daté.
 router.post(
   '/:id/rapport',
   authenticate,
@@ -306,39 +369,37 @@ router.post(
   [param('id').isUUID().withMessage('ID alerte invalide')],
   validate,
   exigerAlerteAssignee,
-  (req, res, next) => {
-    uploadRapport.single('fichier')(req, res, (err) => {
-      if (err) return res.status(err.status || 400).json({ success: false, message: err.message })
-      next()
-    })
-  },
-  [
-    body('texte').optional().isString().isLength({ max: 5000 })
-      .withMessage('Rapport trop long (max 5000 caractères)')
-  ],
-  validate,
-  async (req, res, next) => {
-    try {
-      const alerteId = req.alerteId
-      const texte = (req.body.texte || '').trim()
-      if (!texte && !req.file) {
-        return res.status(400).json({ success: false, message: 'Rapport vide : texte ou PDF requis' })
-      }
-      const maj = await db.one(
-        `UPDATE alertes
-            SET rapport_texte   = COALESCE($1, rapport_texte),
-                rapport_fichier = COALESCE($2, rapport_fichier),
-                rapport_at      = NOW()
-          WHERE id = $3
-          RETURNING rapport_texte, rapport_at, (rapport_fichier IS NOT NULL) AS a_rapport_fichier`,
-        [texte || null, req.file ? req.file.filename : null, alerteId]
-      )
-      res.json({ success: true, message: 'Rapport enregistré', data: maj })
-    } catch (err) {
-      next(err)
-    }
-  }
+  recevoirRapport,
+  depotRapport(rapportService.enregistrer, 'Rapport enregistré', [texteRapportRule])
 )
+
+// POST /api/alertes/:id/rapport/ajouts — compléter le rapport d'une intervention terminée
+router.post(
+  '/:id/rapport/ajouts',
+  authenticate,
+  authorize('secouriste', 'admin'),
+  [param('id').isUUID().withMessage('ID alerte invalide')],
+  validate,
+  exigerAlerteAssignee,
+  recevoirRapport,
+  depotRapport(rapportService.completer, 'Rapport complété',
+    [texteRapportRule, body('cle').isUUID().withMessage('Clé d\'ajout invalide')])
+)
+
+async function envoyerRapport(req, res, next) {
+  try {
+    const nom = await rapportService.nomFichier(req.alerteId, req.params.ajoutId)
+    res.type('application/pdf')
+    // basename : défense en profondeur, le nom stocké ne peut pas sortir du dossier.
+    res.sendFile(path.join(DOC_DIR_RAPPORT, path.basename(nom)), (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ success: false, message: 'Ce fichier n\'est plus disponible.' })
+      }
+    })
+  } catch (err) {
+    next(err)
+  }
+}
 
 // GET /api/alertes/:id/rapport/fichier — télécharger le PDF du rapport
 router.get(
@@ -348,24 +409,18 @@ router.get(
   [param('id').isUUID().withMessage('ID alerte invalide')],
   validate,
   exigerAlerteAssignee,
-  async (req, res, next) => {
-    try {
-      const alerteId = req.alerteId
-      const ligne = await db.oneOrNone('SELECT rapport_fichier FROM alertes WHERE id = $1', [alerteId])
-      if (!ligne || !ligne.rapport_fichier) {
-        return res.status(404).json({ success: false, message: 'Aucun PDF pour ce rapport' })
-      }
-      res.type('application/pdf')
-      // basename : défense en profondeur, le nom stocké ne peut pas sortir du dossier.
-      res.sendFile(path.join(DOC_DIR_RAPPORT, path.basename(ligne.rapport_fichier)), (err) => {
-        if (err && !res.headersSent) {
-          res.status(404).json({ success: false, message: 'Ce fichier n\'est plus disponible.' })
-        }
-      })
-    } catch (err) {
-      next(err)
-    }
-  }
+  envoyerRapport
+)
+
+// GET /api/alertes/:id/rapport/ajouts/:ajoutId/fichier — télécharger le PDF d'un ajout
+router.get(
+  '/:id/rapport/ajouts/:ajoutId/fichier',
+  authenticate,
+  authorize('secouriste', 'admin'),
+  [param('id').isUUID().withMessage('ID alerte invalide'), param('ajoutId').isUUID().withMessage('ID ajout invalide')],
+  validate,
+  exigerAlerteAssignee,
+  envoyerRapport
 )
 
 module.exports = router

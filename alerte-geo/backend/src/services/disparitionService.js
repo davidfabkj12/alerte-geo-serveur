@@ -142,6 +142,16 @@ async function retrouver(user, id) {
   return resultat
 }
 
+// Compte supprimé : ses fiches ouvertes sont retirées de la diffusion, et plus aucune ne lui
+// est reliée. Renvoie les photos à effacer une fois la transaction validée.
+async function detacherDeclarant(t, citoyenId) {
+  const ouvertes = await t.any(`SELECT id, photo_fichier FROM disparitions
+    WHERE declarant_id=$1 AND cloture_at IS NULL FOR UPDATE`, [citoyenId])
+  for (const { id } of ouvertes) await fermer(t, id, 'retiree', 'Compte du déclarant supprimé')
+  await t.none('UPDATE disparitions SET declarant_id=NULL, cle_client=NULL WHERE declarant_id=$1', [citoyenId])
+  return ouvertes.map(fiche => fiche.photo_fichier)
+}
+
 const transitions = {
   validee: ['en_attente', 'non_verifiee'],
   refusee: ['en_attente', 'non_verifiee'],
@@ -180,4 +190,4 @@ async function decider(user, id, action, motif = null) {
   return resultat
 }
 
-module.exports = { declarer, consulter, portrait, declarees, retrouver, decider, veille }
+module.exports = { declarer, consulter, portrait, declarees, retrouver, detacherDeclarant, decider, veille }

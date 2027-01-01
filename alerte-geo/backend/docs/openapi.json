@@ -386,6 +386,76 @@
             "$ref": "#/components/responses/NonAuthentifie"
           }
         }
+      },
+      "patch": {
+        "summary": "Corriger son nom ou son numéro",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Un champ absent ne change pas. Le numéro est refusé (409) s'il appartient à un autre compte, même écrit autrement. Un secouriste passe par son organisation.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "prenom": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "telephone": {
+                    "type": "string",
+                    "pattern": "^\\+?[0-9]{9,15}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compte modifié",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Utilisateur"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
       }
     },
     "/api/alertes": {
@@ -558,7 +628,7 @@
         "tags": [
           "Alertes"
         ],
-        "description": "Inclut le secouriste assigné (même forme que dans les notifications MQTT) et l'indicateur `escaladee` (aucun secouriste disponible pour l'instant).\n\n`proches` : pour l'alerte en cours, les proches prévenus et leur réponse (`nom`, `vu_at`, `reponse`). Vide pour les autres.\n\nTout utilisateur connecté.",
+        "description": "Inclut le secouriste assigné (même forme que dans les notifications MQTT) et l'indicateur `escaladee` (aucun secouriste disponible pour l'instant).\n\n`proches` : pour l'alerte en cours, les proches prévenus et leur réponse (`nom`, `vu_at`, `reponse`). Vide pour les autres.\n\nLes SOS retirés de la liste n'y figurent plus. `prise_en_charge_at`, `cloture_at`, `annulee_at` : heures réelles, nulles si l'étape n'a pas eu lieu.\n\nTout utilisateur connecté.",
         "responses": {
           "200": {
             "description": "Alertes du citoyen",
@@ -622,8 +692,33 @@
           },
           "401": {
             "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "limite",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "Nombre d'éléments à sauter"
+          }
+        ]
       }
     },
     "/api/alertes/{id}": {
@@ -916,7 +1011,7 @@
         "tags": [
           "Alertes"
         ],
-        "description": "Texte et/ou PDF (5 Mo au plus). Le secouriste doit être assigné à l'alerte.\n\nRôles autorisés : `secouriste`, `admin`.",
+        "description": "Texte et/ou PDF (5 Mo au plus). Le secouriste doit être assigné à l'alerte.\n\nLe rapport peut être corrigé pendant l'intervention. Une fois celle-ci terminée, ce qui a été envoyé ne change plus : un autre texte ou un autre PDF devient un ajout daté (`rapport_ajouts`). Renvoyer le même texte est sans effet.\n\nRôles autorisés : `secouriste`, `admin`.",
         "parameters": [
           {
             "name": "id",
@@ -964,8 +1059,7 @@
                       "type": "object",
                       "properties": {
                         "data": {
-                          "type": "object",
-                          "additionalProperties": true
+                          "$ref": "#/components/schemas/Rapport"
                         }
                       }
                     }
@@ -985,6 +1079,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
           }
         }
       }
@@ -1444,7 +1541,7 @@
         "tags": [
           "Secouristes"
         ],
-        "description": "Rôles autorisés : `secouriste`.",
+        "description": "De la plus récente à la plus ancienne. 24 heures après la fin, le nom, le numéro et la description sont nuls et le lieu est arrondi à environ 1 km ; il en va de même dès que la personne supprime son compte.\n\nRôles autorisés : `secouriste`.",
         "responses": {
           "200": {
             "description": "Historique",
@@ -1476,8 +1573,33 @@
           },
           "403": {
             "$ref": "#/components/responses/Interdit"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "limite",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "Nombre d'éléments à sauter"
+          }
+        ]
       }
     },
     "/api/secouristes": {
@@ -4866,6 +4988,332 @@
           }
         }
       }
+    },
+    "/api/auth/email": {
+      "patch": {
+        "summary": "Changer d'adresse e-mail",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Mot de passe exigé : 403 s'il est faux, jamais 401, que les applications lisent comme une session fermée. La nouvelle adresse est à confirmer. `code_envoye` : un code vient de lui être envoyé ; faux si un autre est parti depuis moins d'une minute. L'ancienne adresse est prévenue si elle était confirmée.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Adresse changée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "allOf": [
+                            {
+                              "$ref": "#/components/schemas/Utilisateur"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "code_envoye": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
+      }
+    },
+    "/api/auth/suppression": {
+      "post": {
+        "summary": "Supprimer son compte",
+        "tags": [
+          "Authentification"
+        ],
+        "description": "Immédiat et définitif. Mot de passe exigé (403 s'il est faux). Refusé (409) pendant un SOS. Un signalement de disparition ouvert est retiré, avec sa photo.\n\nRestent sans aucun lien avec la personne : le type, les heures et la zone (environ 1 km) de ses SOS, et les rapports des secouristes.\n\nUne demande renvoyée après une réponse perdue reçoit 401 : le compte n'existe plus.\n\nRôles autorisés : `citoyen`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Compte supprimé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          },
+          "429": {
+            "$ref": "#/components/responses/TropDeRequetes"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/masquer": {
+      "patch": {
+        "summary": "Retirer un SOS de sa liste",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "SOS terminé uniquement (409 sinon). Il n'apparaît plus dans `mes-alertes`, même après une reconnexion. Les secours en gardent la trace. Répéter la demande est sans effet.\n\nRôles autorisés : `citoyen`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SOS retiré de la liste",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/rapport/ajouts": {
+      "post": {
+        "summary": "Compléter un rapport",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Précision datée, avec un texte et/ou un PDF (5 Mo au plus). Intervention terminée uniquement, 20 ajouts au plus (409 sinon). `cle` : identifiant tiré par l'application ; un ajout renvoyé avec la même clé n'est gardé qu'une fois.\n\nRôles autorisés : `secouriste`, `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "cle": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "texte": {
+                    "type": "string",
+                    "maxLength": 5000
+                  },
+                  "fichier": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "PDF uniquement"
+                  }
+                },
+                "required": [
+                  "cle"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rapport complété",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Reponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Rapport"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflit"
+          }
+        }
+      }
+    },
+    "/api/alertes/{id}/rapport/ajouts/{ajoutId}/fichier": {
+      "get": {
+        "summary": "Télécharger le PDF d'un ajout",
+        "tags": [
+          "Alertes"
+        ],
+        "description": "Rôles autorisés : `secouriste`, `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant (UUID)"
+          },
+          {
+            "name": "ajoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Identifiant de l'ajout (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fichier PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Introuvable"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAuthentifie"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5247,13 +5695,61 @@
             "nullable": true
           },
           "citoyen_nom": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Nul si la personne a supprimé son compte, ou pour le secouriste 24 heures après la fin."
           },
           "citoyen_prenom": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "citoyen_telephone": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "annulee_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "rapport_octets": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Poids du PDF, inconnu pour les plus anciens"
+          },
+          "rapport_ajouts": {
+            "type": "array",
+            "description": "Précisions ajoutées après l'intervention, de la plus ancienne à la plus récente",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "texte": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "a_fichier": {
+                  "type": "boolean"
+                },
+                "octets": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "victime_jusqua_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Pour le secouriste, intervention terminée : heure après laquelle la victime n'est plus désignée. L'application efface alors sa copie, même sans réseau."
           }
         }
       },
@@ -5479,6 +5975,56 @@
               null
             ],
             "nullable": true
+          }
+        }
+      },
+      "Rapport": {
+        "type": "object",
+        "properties": {
+          "rapport_texte": {
+            "type": "string",
+            "nullable": true
+          },
+          "rapport_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "a_rapport_fichier": {
+            "type": "boolean"
+          },
+          "rapport_octets": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Poids du PDF, inconnu pour les plus anciens"
+          },
+          "rapport_ajouts": {
+            "type": "array",
+            "description": "Précisions ajoutées après l'intervention, de la plus ancienne à la plus récente",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "texte": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "a_fichier": {
+                  "type": "boolean"
+                },
+                "octets": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
           }
         }
       }

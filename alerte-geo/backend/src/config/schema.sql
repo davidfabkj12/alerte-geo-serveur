@@ -108,7 +108,8 @@ CREATE INDEX idx_horaires_secouriste ON horaires_service (secouriste_id);
 -- Table alertes
 CREATE TABLE alertes (
   id                UUID         PRIMARY KEY DEFAULT uuid_generate_v4(),
-  citoyen_id        UUID         NOT NULL REFERENCES citoyens(id),
+  -- Vide quand le citoyen a supprimé son compte (migration 021).
+  citoyen_id        UUID         REFERENCES citoyens(id),
   secouriste_id     UUID         REFERENCES secouristes(id),
   type_incident     type_incident_enum NOT NULL,
   statut            statut_alerte_enum NOT NULL DEFAULT 'en_attente',
@@ -137,7 +138,11 @@ CREATE TABLE alertes (
   -- Précision (mètres) et heure de la position envoyée avec le SOS (migration 014) :
   -- NULL si l'application ne les transmet pas.
   precision_m       REAL CHECK (precision_m >= 0),
-  position_at       TIMESTAMPTZ
+  position_at       TIMESTAMPTZ,
+  -- Heure de l'annulation, SOS retiré de sa liste par le citoyen, poids du PDF (migration 021).
+  annulee_at        TIMESTAMPTZ,
+  masquee_at        TIMESTAMPTZ,
+  rapport_octets    INTEGER
 );
 CREATE INDEX idx_alertes_liee ON alertes (alerte_liee_id);
 
@@ -287,7 +292,8 @@ CREATE INDEX IF NOT EXISTS idx_organisations_ville ON organisations (ville_id);
 
 CREATE TABLE IF NOT EXISTS disparitions (
   id                      UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  declarant_id            UUID NOT NULL REFERENCES citoyens(id),
+  -- Vide quand le déclarant a supprimé son compte (migration 021).
+  declarant_id            UUID REFERENCES citoyens(id),
   ville_id                UUID NOT NULL REFERENCES villes(id),
   validateur_id           UUID REFERENCES utilisateurs(id),
   statut                  TEXT NOT NULL DEFAULT 'en_attente'
@@ -415,3 +421,18 @@ CREATE TABLE IF NOT EXISTS codes_email (
 ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS email_verifie_at TIMESTAMPTZ;
 -- Augmente à chaque changement de mot de passe : les sessions ouvertes avant sont refusées.
 ALTER TABLE utilisateurs ADD COLUMN IF NOT EXISTS version_session INTEGER NOT NULL DEFAULT 0;
+
+-- Un rapport envoyé ne se réécrit pas : chaque précision s'ajoute, avec sa date.
+CREATE TABLE IF NOT EXISTS rapports_ajouts (
+  id         UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  alerte_id  UUID NOT NULL REFERENCES alertes(id) ON DELETE CASCADE,
+  auteur_id  UUID REFERENCES utilisateurs(id) ON DELETE SET NULL,
+  texte      TEXT,
+  fichier    VARCHAR(255),
+  octets     INTEGER,
+  -- Tirée par l'application : un ajout renvoyé n'est jamais enregistré deux fois.
+  cle_client UUID,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (alerte_id, cle_client),
+  CHECK (NULLIF(btrim(texte), '') IS NOT NULL OR fichier IS NOT NULL)
+);

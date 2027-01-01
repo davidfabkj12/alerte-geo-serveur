@@ -3,6 +3,8 @@ const { publish }  = require('../config/mqtt')
 const { haversine } = require('../utils/haversine')
 const { prevenir } = require('./telephoneService')
 const { prevenirProches, prevenirSuite } = require('./sosProchesService')
+const { AJOUTS } = require('./rapportService')
+const { vueParSecouriste } = require('../utils/victime')
 
 // Stratégie de recherche du plus proche secouriste : 'sql' (PostGIS KNN indexé,
 // ~3 ms quel que soit le nombre de secouristes, par défaut) ou 'node' (Haversine
@@ -706,15 +708,17 @@ async function mettreAJourStatut({ alerteId, statut, utilisateur }) {
     // Première entrée dans un statut « pris en charge » : on date la prise en charge.
     const priseEnCharge = (RANG_STATUT[statut] >= 1 && !alerte.prise_en_charge_at) ? new Date() : null
     const cloture       = statut === 'cloture' ? new Date() : null
+    const annulation    = statut === 'annulee' ? new Date() : null
 
     const alerteMaj = await t.one(`
       UPDATE alertes
       SET statut             = $1,
           prise_en_charge_at = COALESCE(prise_en_charge_at, $2),
-          cloture_at         = COALESCE($3, cloture_at)
+          cloture_at         = COALESCE($3, cloture_at),
+          annulee_at         = COALESCE($5, annulee_at)
       WHERE id = $4
       RETURNING id, statut, prise_en_charge_at, cloture_at
-    `, [statut, priseEnCharge, cloture, alerteId])
+    `, [statut, priseEnCharge, cloture, alerteId, annulation])
 
     const secouristeId = alerte.secouriste_id
 
@@ -965,7 +969,7 @@ async function etatProposition(alerteId, secouristeUserId) {
 }
 
 /**
- * Récupère les alertes avec filtres optionnels
+ * Récupère les alertes avec filtres optionnels. Le citoyen est vide si son compte a été supprimé.
  */
 async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
   const whereClause = statut ? 'WHERE a.statut = $3' : ''
@@ -982,8 +986,8 @@ async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
       u.prenom   AS citoyen_prenom,
       u.telephone AS citoyen_telephone
     FROM alertes a
-    JOIN citoyens  c ON c.id = a.citoyen_id
-    JOIN utilisateurs u ON u.id = c.utilisateur_id
+    LEFT JOIN citoyens  c ON c.id = a.citoyen_id
+    LEFT JOIN utilisateurs u ON u.id = c.utilisateur_id
     ${whereClause}
     ORDER BY a.created_at DESC
     LIMIT $1 OFFSET $2
@@ -999,15 +1003,15 @@ async function getAlerteById(id) {
       a.id, a.type_incident, a.statut,
       (a.secouriste_id IS NOT NULL) AS attribuee,
       a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
-      a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at,
+      a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at, a.annulee_at,
       a.rapport_texte, a.rapport_at,
-      (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,
+      (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier, a.rapport_octets, ${AJOUTS},
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
       u.telephone AS citoyen_telephone
     FROM alertes a
-    JOIN citoyens  c ON c.id = a.citoyen_id
-    JOIN utilisateurs u ON u.id = c.utilisateur_id
+    LEFT JOIN citoyens  c ON c.id = a.citoyen_id
+    LEFT JOIN utilisateurs u ON u.id = c.utilisateur_id
     WHERE a.id = $1
   `, [id])
 
@@ -1065,7 +1069,7 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
     }
 
     const alerteMaj = await t.one(
-      `UPDATE alertes SET statut = 'annulee' WHERE id = $1 RETURNING id, statut`,
+      `UPDATE alertes SET statut = 'annulee', annulee_at = NOW() WHERE id = $1 RETURNING id, statut`,
       [alerteId]
     )
     // L'acceptation affecte déjà le secouriste avant le passage à en_cours.
@@ -1095,6 +1099,43 @@ async function annulerParCitoyen({ alerteId, citoyenUserId }) {
 }
 
 /**
+ * Retire un SOS terminé de la liste du citoyen : une personne qui ouvre son téléphone ne
+ * l'y verra plus. Les secours en gardent la trace. Répéter la demande est sans effet.
+ */
+async function masquerPourCitoyen({ alerteId, citoyenUserId }) {
+  const alerte = await db.oneOrNone(`
+    SELECT a.statut FROM alertes a JOIN citoyens c ON c.id = a.citoyen_id
+    WHERE a.id = $1 AND c.utilisateur_id = $2
+  `, [alerteId, citoyenUserId])
+  if (!alerte) throw Object.assign(new Error('Alerte introuvable'), { status: 404 })
+  if (!STATUTS_TERMINES.includes(alerte.statut)) {
+    throw Object.assign(new Error('Ce SOS est encore en cours'), { status: 409 })
+  }
+  await db.none('UPDATE alertes SET masquee_at = COALESCE(masquee_at, NOW()) WHERE id = $1', [alerteId])
+}
+
+/** Interventions terminées d'un secouriste, de la plus récente à la plus ancienne. */
+async function listerInterventions(secouristeUserId, { limite = 100, offset = 0 } = {}) {
+  const alertes = await db.manyOrNone(`
+    SELECT
+      a.id, a.type_incident, a.statut,
+      a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
+      a.created_at, a.prise_en_charge_at, a.cloture_at, a.annulee_at,
+      a.rapport_texte, a.rapport_at,
+      (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier, a.rapport_octets, ${AJOUTS},
+      u.nom AS citoyen_nom, u.prenom AS citoyen_prenom, u.telephone AS citoyen_telephone
+    FROM alertes a
+    JOIN secouristes s       ON s.id = a.secouriste_id
+    LEFT JOIN citoyens c     ON c.id = a.citoyen_id
+    LEFT JOIN utilisateurs u ON u.id = c.utilisateur_id
+    WHERE s.utilisateur_id = $1 AND a.statut IN ('cloture', 'annulee')
+    ORDER BY COALESCE(a.cloture_at, a.annulee_at) DESC NULLS LAST, a.created_at DESC, a.id
+    LIMIT $2 OFFSET $3
+  `, [secouristeUserId, limite, offset])
+  return alertes.map(a => vueParSecouriste(a))
+}
+
+/**
  * Le compte connecté a-t-il le droit de lire cette alerte ? Le citoyen qui l'a
  * créée, le secouriste qui y est assigné ou à qui elle est proposée (il doit
  * pouvoir la voir sur la carte avant d'accepter), et l'admin.
@@ -1104,7 +1145,7 @@ async function peutVoirAlerte(alerteId, utilisateur) {
   const ligne = await db.oneOrNone(`
     SELECT 1
     FROM alertes a
-    JOIN citoyens c         ON c.id = a.citoyen_id
+    LEFT JOIN citoyens c    ON c.id = a.citoyen_id
     LEFT JOIN secouristes s ON s.id = a.secouriste_id
     WHERE a.id = $1
       AND (
@@ -1133,6 +1174,8 @@ module.exports = {
   annulerParCitoyen,
   listerAlertes,
   getAlerteById,
+  masquerPourCitoyen,
+  listerInterventions,
   peutVoirAlerte,
   trouverSecouristePlusProche,
   trouverSecouristePlusProcheIndexe,

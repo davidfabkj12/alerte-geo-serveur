@@ -6,7 +6,7 @@ const { publish }    = require('../config/mqtt')
 const { authenticate, authorize } = require('../middleware/auth')
 const { chargerSecouriste } = require('../middleware/secouriste')
 const { changerDisponibilite } = require('../services/secouristeService')
-const { listerPropositions, etatProposition } = require('../services/alerteService')
+const { listerPropositions, etatProposition, listerInterventions } = require('../services/alerteService')
 
 const router = express.Router()
 
@@ -237,32 +237,22 @@ router.get(
   }
 )
 
-// GET /api/secouristes/mon-historique — interventions passées (clôturées / annulées)
+// GET /api/secouristes/mon-historique — interventions passées (clôturées / annulées).
+// La victime n'y est plus désignée 24 heures après la fin (voir utils/victime).
 router.get(
   '/mon-historique',
   authenticate,
   authorize('secouriste'),
+  [
+    query('limite').optional().isInt({ min: 1, max: 100 }).withMessage('limite : entre 1 et 100'),
+    query('offset').optional().isInt({ min: 0, max: 100000 }).withMessage('offset invalide')
+  ],
+  validate,
   async (req, res, next) => {
     try {
-      const alertes = await db.manyOrNone(
-        `SELECT
-           a.id, a.type_incident, a.statut,
-           a.latitude, a.longitude, a.description, a.precision_m, a.position_at,
-           a.created_at, a.prise_en_charge_at, a.cloture_at,
-           a.rapport_texte, a.rapport_at,
-           (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier,
-           u.nom AS citoyen_nom, u.prenom AS citoyen_prenom,
-           u.telephone AS citoyen_telephone
-         FROM alertes a
-         JOIN citoyens c ON c.id = a.citoyen_id
-         JOIN utilisateurs u ON u.id = c.utilisateur_id
-         JOIN secouristes s ON s.id = a.secouriste_id
-         WHERE s.utilisateur_id = $1
-           AND a.statut IN ('cloture', 'annulee')
-         ORDER BY a.cloture_at DESC NULLS LAST, a.created_at DESC`,
-        [req.user.id]
-      )
-      res.json({ success: true, data: alertes })
+      const { limite = 100, offset = 0 } = req.query
+      const interventions = await listerInterventions(req.user.id, { limite: Number(limite), offset: Number(offset) })
+      res.json({ success: true, data: interventions })
     } catch (err) {
       next(err)
     }
