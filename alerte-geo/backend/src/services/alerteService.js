@@ -968,6 +968,10 @@ async function etatProposition(alerteId, secouristeUserId) {
   `, [alerteId, secouristeUserId])
 }
 
+// Celle du secouriste, ou celle notée sur l'alerte quand son compte a été supprimé.
+const ORGANISATION_INTERVENUE = `LEFT JOIN secouristes s ON s.id = a.secouriste_id
+    LEFT JOIN organisations o ON o.id = COALESCE(s.organisation_id, a.organisation_id)`
+
 /**
  * Récupère les alertes avec filtres optionnels. Le citoyen est vide si son compte a été supprimé.
  */
@@ -984,10 +988,12 @@ async function listerAlertes({ statut, limite = 50, offset = 0 } = {}) {
       a.created_at, a.declenchee_at, a.prise_en_charge_at, a.cloture_at, a.escaladee_at,
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
-      u.telephone AS citoyen_telephone
+      u.telephone AS citoyen_telephone,
+      o.nom      AS organisation_nom
     FROM alertes a
     LEFT JOIN citoyens  c ON c.id = a.citoyen_id
     LEFT JOIN utilisateurs u ON u.id = c.utilisateur_id
+    ${ORGANISATION_INTERVENUE}
     ${whereClause}
     ORDER BY a.created_at DESC
     LIMIT $1 OFFSET $2
@@ -1008,10 +1014,12 @@ async function getAlerteById(id) {
       (a.rapport_fichier IS NOT NULL) AS a_rapport_fichier, a.rapport_octets, ${AJOUTS},
       u.nom      AS citoyen_nom,
       u.prenom   AS citoyen_prenom,
-      u.telephone AS citoyen_telephone
+      u.telephone AS citoyen_telephone,
+      o.nom      AS organisation_nom
     FROM alertes a
     LEFT JOIN citoyens  c ON c.id = a.citoyen_id
     LEFT JOIN utilisateurs u ON u.id = c.utilisateur_id
+    ${ORGANISATION_INTERVENUE}
     WHERE a.id = $1
   `, [id])
 

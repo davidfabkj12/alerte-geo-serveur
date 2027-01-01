@@ -84,6 +84,33 @@ describe('Supprimer un secouriste', () => {
     await supprimer(orgToken, sec).expect(404)
   })
 
+  test('l’administrateur sait toujours quelle organisation est intervenue, pas quel secouriste', async () => {
+    const { sec, orgToken } = await creerEquipe()
+    const { organisationId } = await db.one('SELECT organisation_id AS "organisationId" FROM secouristes WHERE id = $1', [sec.secouristeId])
+    const nom = `Clinique ${sec.secouristeId}`
+    await db.none('UPDATE organisations SET nom = $1 WHERE id = $2', [nom, organisationId])
+    const c = await creerCitoyen()
+    const id = await creerAlerte(c.citoyenId, sec.secouristeId, 'cloture')
+    const sans = await creerAlerte(c.citoyenId, null, 'annulee')
+    const admin = await creerAdmin()
+    const lire = async (compte, alerte = id) => (await appel('get', `/alertes/${alerte}`, compte.token).expect(200)).body.data
+    const lister = async () => (await appel('get', '/alertes?limite=100', admin.token).expect(200)).body.data
+
+    const avant = await lire(admin)
+    expect(avant.organisation_nom).toBe(nom)
+    expect(await lire(sec)).not.toHaveProperty('organisation_nom')
+    await supprimer(orgToken, sec).expect(200)
+
+    expect(await lire(admin)).toEqual({ ...avant, attribuee: false })
+    const liste = await lister()
+    expect(liste.find(a => a.id === id).organisation_nom).toBe(nom)
+    expect(liste.find(a => a.id === sans).organisation_nom).toBeNull()
+    expect(JSON.stringify([await lire(admin), liste.find(a => a.id === id)])).not.toMatch(/Sec Helper/)
+    expect(await lire(c)).not.toHaveProperty('organisation_nom')
+    // Effacer l'organisation elle-même ne peut pas faire disparaître la trace.
+    await expect(db.none('DELETE FROM organisations WHERE id = $1', [organisationId])).rejects.toThrow(/alertes/)
+  })
+
   // « en_attente » avec un secouriste : il a accepté, il n'est pas encore parti.
   test.each(['en_attente', 'en_cours', 'en_route', 'sur_place'])('refusé pendant une intervention (%s)', async statut => {
     const { sec, orgToken } = await creerEquipe()

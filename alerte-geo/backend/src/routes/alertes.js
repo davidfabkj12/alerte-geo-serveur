@@ -200,7 +200,10 @@ router.get(
         return res.status(404).json({ success: false, message: 'Alerte introuvable' })
       }
       const alerte = await alerteService.getAlerteById(req.params.id)
-      res.json({ success: true, data: req.user.role === 'secouriste' ? vueParSecouriste(alerte) : alerte })
+      if (req.user.role === 'admin') return res.json({ success: true, data: alerte })
+      // Le citoyen apprend qui vient par `mes-alertes`, à partir de la prise en charge.
+      const { organisation_nom, ...vue } = alerte
+      res.json({ success: true, data: req.user.role === 'secouriste' ? vueParSecouriste(vue) : vue })
     } catch (err) {
       next(err)
     }

@@ -842,6 +842,7 @@ async function openAlerteModal(id) {
         document.getElementById('al-infos').innerHTML = infos([
             ['Citoyen', nomCitoyen(a)], ['Téléphone', a.citoyen_telephone],
             ['Reçue le', dateHeure(a.created_at)], ['Délai de prise en charge', delaiPriseEnCharge(a)],
+            ...(a.organisation_nom ? [['Organisation', a.organisation_nom]] : []),
             ...(a.cloture_at ? [['Clôturée le', dateHeure(a.cloture_at)]] : []),
             ['Référence', String(id).slice(0, 8)]
         ]);

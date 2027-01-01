@@ -209,8 +209,8 @@ async function majSecouriste({ organisationId, secouristeId, actif, statut }) {
 
 /**
  * Supprime un secouriste et son compte. Ses interventions terminées et ses rapports
- * restent, sans lien avec lui. Refusé pendant une intervention : la victime perdrait
- * son secouriste.
+ * restent, sans lien avec lui : seule son organisation y est notée, pour qu'elle en
+ * réponde encore. Refusé pendant une intervention : la victime perdrait son secouriste.
  */
 async function supprimerSecouriste({ organisationId, secouristeId }) {
   const sec = await getSecouristeScoppe(organisationId, secouristeId)
@@ -235,7 +235,10 @@ async function supprimerSecouriste({ organisationId, secouristeId }) {
       err.status = 409
       throw err
     }
-    await t.none('UPDATE alertes SET secouriste_id = NULL WHERE secouriste_id = $1', [secouristeId])
+    await t.none(
+      'UPDATE alertes SET organisation_id = $2, secouriste_id = NULL WHERE secouriste_id = $1',
+      [secouristeId, organisationId]
+    )
     await t.none('DELETE FROM utilisateurs WHERE id = $1', [sec.utilisateur_id])
   })
   demanderSynchronisationMqtt()
