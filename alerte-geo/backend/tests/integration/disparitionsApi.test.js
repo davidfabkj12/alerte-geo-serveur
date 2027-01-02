@@ -443,6 +443,45 @@ test('un renouvellement sous verrou empêche le balayage de clôturer la fiche',
   expect(await file()).toMatchObject([{ evenement: 'nouvelle' }])
 })
 
+test('une fiche jamais examinée se ferme après sept jours, sans rien envoyer à la ville', async () => {
+  const agee = async (age, duree) => {
+    const { body: { data } } = await declarer(age).expect(201)
+    return db.one(`UPDATE disparitions SET created_at=NOW()-$2::interval WHERE id=$1
+      RETURNING id, photo_fichier, created_at`, [data.id, duree])
+  }
+  const oubliee = await agee(30, '168 hours')
+  const recente = await agee(30, '167 hours')
+  const mineur  = await agee(13, '168 hours')
+  const avant = await file()
+  await Promise.all([entretien().traiter(), entretien().traiter()])
+
+  const lire = id => db.one('SELECT * FROM disparitions WHERE id=$1', [id])
+  const fermee = await lire(oubliee.id)
+  expect(fermee).toMatchObject({ statut: 'expiree', telephone_famille: null, photo_fichier: null, diffusion_at: null })
+  expect(fermee.cloture_at - oubliee.created_at).toBe(168 * 3600000)
+  expect(fs.existsSync(portrait(oubliee.photo_fichier))).toBe(false)
+  await api('admin', '/' + oubliee.id + '/valider', 'post').send({ telephone_confirme: true }).expect(409)
+
+  // La veille de l'échéance, la fiche attend encore. Celle d'un mineur suit sa propre échéance.
+  expect(await lire(recente.id)).toMatchObject({ statut: 'en_attente', telephone_famille: fiche.telephone_famille })
+  expect(fs.existsSync(portrait(recente.photo_fichier))).toBe(true)
+  expect(await lire(mineur.id)).toMatchObject({ statut: 'non_verifiee', cloture_at: null })
+  expect(await file()).toEqual(avant)
+})
+
+test('une validation en cours empêche la fermeture d’une fiche restée sans examen', async () => {
+  const { body: { data } } = await declarer(30).expect(201)
+  await db.none("UPDATE disparitions SET created_at=NOW()-interval '8 days' WHERE id=$1", [data.id])
+  await db.tx(async t => {
+    await t.one('SELECT id FROM disparitions WHERE id=$1 FOR UPDATE', [data.id])
+    await entretien().traiter()
+  })
+  expect((await db.one('SELECT statut FROM disparitions WHERE id=$1', [data.id])).statut).toBe('en_attente')
+  await api('admin', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true }).expect(200)
+  await entretien().traiter()
+  expect((await db.one('SELECT statut FROM disparitions WHERE id=$1', [data.id])).statut).toBe('validee')
+})
+
 test('un adulte validé expire avec suppression du numéro confirmé', async () => {
   const { body: { data } } = await declarer(18).expect(201)
   await api('admin', '/' + data.id + '/valider', 'post').send({ telephone_confirme: true }).expect(200)

@@ -212,8 +212,19 @@ describe('Attribution — expiration des propositions sans réponse', () => {
       [alerteId]
     )
 
+    const journal = jest.spyOn(console, 'log').mockImplementation(() => {})
     const nb = await expirerPropositions()
+    const lignes = journal.mock.calls.flat().join('\n')
+    journal.mockRestore()
     expect(nb).toBeGreaterThanOrEqual(1)
+    // Le journal désigne le secouriste par son identifiant, jamais par son nom.
+    expect(lignes).toContain(loin.secouristeId)
+    const { nom, prenom } = await db.one(
+      `SELECT u.nom, u.prenom FROM utilisateurs u JOIN secouristes s ON s.utilisateur_id = u.id WHERE s.id = $1`,
+      [loin.secouristeId]
+    )
+    expect(lignes).not.toContain(nom)
+    expect(lignes).not.toContain(prenom)
 
     const tentatives = await db.manyOrNone(
       `SELECT secouriste_id, statut FROM tentatives_attribution WHERE alerte_id = $1 ORDER BY created_at`,

@@ -6,13 +6,16 @@ const photo = require('./photoDisparition')
 async function traiter() {
   // Le verrou protège une prolongation concurrente. Le déclencheur 016 programme
   // le retrait dans la même transaction que l'effacement des contacts.
+  // Une fiche en attente n'a pas d'échéance : sans examen, elle se ferme sept jours
+  // après sa création, pour ne pas garder la photo et le numéro sans limite.
   const expirees = await db.any(`
     WITH echues AS (
-      SELECT id, photo_fichier FROM disparitions
-      WHERE cloture_at IS NULL AND expiration_at <= NOW()
-      ORDER BY expiration_at LIMIT 100 FOR UPDATE SKIP LOCKED
+      SELECT id, photo_fichier, COALESCE(expiration_at, created_at + interval '168 hours') AS echeance
+      FROM disparitions
+      WHERE cloture_at IS NULL AND COALESCE(expiration_at, created_at + interval '168 hours') <= NOW()
+      ORDER BY echeance LIMIT 100 FOR UPDATE SKIP LOCKED
     )
-    UPDATE disparitions d SET statut='expiree', cloture_at=d.expiration_at,
+    UPDATE disparitions d SET statut='expiree', cloture_at=echues.echeance,
       telephone_famille=NULL, photo_fichier=NULL
     FROM echues WHERE d.id=echues.id RETURNING echues.photo_fichier`)
 

@@ -369,7 +369,7 @@ async function expirerPropositions() {
     })
     console.log(
       suivant
-        ? `Proposition expirée (alerte ${exp.alerte_id}) — relancée vers ${suivant.prenom} ${suivant.nom}`
+        ? `Proposition expirée (alerte ${exp.alerte_id}) — relancée vers le secouriste ${suivant.id}`
         : `Proposition expirée (alerte ${exp.alerte_id}) — plus aucun candidat, topic général`
     )
   }

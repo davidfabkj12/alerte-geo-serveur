@@ -46,8 +46,9 @@ prochain passage. Les SOS et les envois suivent leurs propres minuteries.
 
 À l’échéance de diffusion, prolongations comprises, le serveur clôt la fiche à
 la date prévue, efface le numéro et la référence du portrait et programme le
-retrait. Il supprime ensuite le fichier. Une fiche en attente de validation sans
-échéance de diffusion reste en attente. Six mois calendaires après la clôture
+retrait. Il supprime ensuite le fichier. Une fiche que personne n’examine est
+close de la même façon sept jours après sa création. La ville ne l’a jamais vue,
+aucun retrait n’est donc envoyé. Six mois calendaires après la clôture
 (calcul en UTC), la fiche et les envois encore associés sont supprimés de la
 base active. Les sauvegardes existantes suivent leur propre durée de rétention.
 
